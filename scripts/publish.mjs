@@ -1,11 +1,13 @@
-// Publishes every public workspace package whose version isn't on npm yet, with npm's own CLI:
-// it supports npm trusted publishing (OIDC from GitHub Actions, no token) and attaches
-// provenance. Run by the Release workflow through changesets/action, after `pnpm build`.
+// Stages every public workspace package whose version isn't on npm yet, with npm's staged
+// publishing: the release workflow uploads the version through trusted publishing (OIDC, no
+// token) with provenance, and it stays private until a maintainer approves it with 2FA on
+// npmjs.com (Staged Packages tab) or with `npm stage approve <stage-id>`.
 //
-// For each package published, it creates the git tag `<name>@<version>` and prints
-// "New tag: <name>@<version>", the line changesets/action reads to push tags and create
-// GitHub releases.
-import { execFileSync } from "node:child_process";
+// Run by the Release workflow through changesets/action, after `pnpm build`. For each package
+// staged, it creates the git tag `<name>@<version>` and prints "New tag: <name>@<version>", the
+// line changesets/action reads to push tags and create GitHub releases. The tag and release
+// therefore appear when a version is staged, before it can be installed.
+import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -27,9 +29,9 @@ function isPublished(name, version) {
   }
 }
 
-const [major, minor, patch] = run(npm, ["--version"]).trim().split(".").map(Number);
-if (major < 11 || (major === 11 && (minor < 5 || (minor === 5 && patch < 1)))) {
-  throw new Error("npm 11.5.1 or newer is needed for trusted publishing.");
+const [major, minor] = run(npm, ["--version"]).trim().split(".").map(Number);
+if (major < 11 || (major === 11 && minor < 15)) {
+  throw new Error("npm 11.15.0 or newer is needed for staged publishing.");
 }
 
 for (const dir of readdirSync("packages")) {
@@ -43,10 +45,26 @@ for (const dir of readdirSync("packages")) {
   }
   // Versions like 1.0.0-beta.1 go to the "next" dist-tag, never "latest".
   const distTag = pkg.version.includes("-") ? "next" : "latest";
-  execFileSync(npm, ["publish", "--provenance", "--access", "public", "--tag", distTag], {
-    cwd,
-    stdio: "inherit",
-  });
+  const staged = spawnSync(
+    npm,
+    ["stage", "publish", "--provenance", "--access", "public", "--tag", distTag],
+    { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  );
+  process.stdout.write(staged.stdout ?? "");
+  process.stderr.write(staged.stderr ?? "");
+  if (staged.status !== 0) {
+    // A staged version keeps its version number, and this workflow's token can't list staged
+    // versions. When a re-run meets the version staged earlier, npm refuses it as a conflict:
+    // skip it, since its tag and release were created by that earlier run.
+    if (
+      /E409|EPUBLISHCONFLICT|already (exists|staged)|cannot publish over/i.test(staged.stderr ?? "")
+    ) {
+      console.log(`${tag} is already staged and waiting for approval on npmjs.com.`);
+      continue;
+    }
+    throw new Error(`npm stage publish failed for ${tag}.`);
+  }
   run("git", ["tag", tag]);
+  console.log(`${tag} is staged. Approve it on npmjs.com (Staged Packages) to publish it.`);
   console.log(`New tag: ${tag}`);
 }

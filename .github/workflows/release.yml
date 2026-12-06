@@ -3,8 +3,10 @@ name: Release
 # On every push to main, changesets/action either:
 # - opens or updates the "Release packages" pull request, which applies the pending changesets
 #   (versions and CHANGELOG.md), or
-# - when that pull request was just merged, publishes the new versions to npm with trusted
+# - when that pull request was just merged, stages the new versions on npm with trusted
 #   publishing (no npm token) and provenance, tags them, and creates GitHub releases.
+#   A staged version goes live only once a maintainer approves it with 2FA on npmjs.com
+#   (Staged Packages tab) or with `npm stage approve <stage-id>`.
 on:
   push:
     branches: [main]
@@ -38,6 +40,8 @@ jobs:
           node-version: 24
           cache: pnpm
           registry-url: https://registry.npmjs.org
+      # Staged publishing needs npm 11.15+; pin it rather than rely on the one bundled with Node.
+      - run: npm install --global npm@12.2.3
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
       - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
