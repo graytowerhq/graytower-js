@@ -1,12 +1,14 @@
 name: Release
 
-# On every push to main, changesets/action either:
-# - opens or updates the "Release packages" pull request, which applies the pending changesets
-#   (versions and CHANGELOG.md), or
-# - when that pull request was just merged, stages the new versions on npm with trusted
-#   publishing (no npm token) and provenance, tags them, and creates GitHub releases.
-#   A staged version goes live only once a maintainer approves it with 2FA on npmjs.com
-#   (Staged Packages tab) or with `npm stage approve <stage-id>`.
+# On every push to main, `select` asks Changesets what to do:
+# - "version": changesets are waiting. `version` opens or updates the "chore: release packages"
+#   pull request, which bumps versions and updates each CHANGELOG.md. No approval needed.
+# - "publish": a version isn't on npm yet (that pull request was just merged). `stage` runs in
+#   the `npm` environment, so it waits for a reviewer, then stages the versions on npm with
+#   trusted publishing (no npm token) and provenance, and creates the git tags and GitHub
+#   releases. A staged version goes live only once a maintainer approves it with 2FA on
+#   npmjs.com (Staged Packages tab) or with `npm stage approve <stage-id>`.
+# - "none": nothing to release.
 on:
   push:
     branches: [main]
@@ -20,20 +22,65 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Release
+  select:
+    name: Select mode
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: mode
+        uses: changesets/action/select-mode@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+
+  version:
+    name: Open the release pull request
+    needs: select
+    if: needs.select.outputs.mode == 'version'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the release branch
+      pull-requests: write # open the release pull request
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          script: pnpm version-packages
+          commit-message: "chore: release packages"
+          pr-title: "chore: release packages"
+
+  stage:
+    name: Stage on npm
+    needs: select
+    if: needs.select.outputs.mode == 'publish'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # npm's trusted publisher for these packages names this workflow and environment.
     environment: npm
     permissions:
-      contents: write # push the release branch and tags, create GitHub releases
-      pull-requests: write # open the release pull request
+      contents: write # create the git tags and GitHub releases
       id-token: write # npm trusted publishing (OIDC)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -44,12 +91,7 @@ jobs:
       - run: npm install --global npm@12.2.3
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
-      - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+      - uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          version: pnpm version-packages
-          publish: node scripts/publish.mjs
-          title: "chore: release packages"
-          commit: "chore: release packages"
-          createGithubReleases: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          script: node scripts/publish.mjs
+          create-github-releases: true
