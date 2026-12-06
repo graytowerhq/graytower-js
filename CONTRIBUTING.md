@@ -37,7 +37,7 @@ Releases go through [changesets](https://github.com/changesets/changesets) and n
 
 1. Changesets merged to `main` collect in a pull request titled **chore: release packages**, opened by the Release workflow. It bumps versions and updates each `CHANGELOG.md`.
 2. GitHub doesn't start CI on pull requests opened by GitHub Actions. Run it yourself: **Actions → CI → Run workflow**, on the branch `changeset-release/main`. Then merge the pull request.
-3. The Release workflow stages the new versions on npm through trusted publishing, with provenance, and creates the git tags and GitHub releases. Nothing is installable yet.
+3. The Release workflow's **Stage on npm** job waits for a reviewer of the `npm` environment (**Review deployments** on the run). Once approved, it stages the new versions on npm through trusted publishing, with provenance, and creates the git tags and GitHub releases. Nothing is installable yet.
 4. A maintainer approves each staged version with 2FA, on npmjs.com (**Staged Packages** tab) or with `npm stage approve <stage-id>`. It's published then.
 
 No npm tokens exist for these packages: only the Release workflow can stage, and only a maintainer with 2FA can publish.

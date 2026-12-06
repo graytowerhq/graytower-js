@@ -3,12 +3,12 @@
 // token) with provenance, and it stays private until a maintainer approves it with 2FA on
 // npmjs.com (Staged Packages tab) or with `npm stage approve <stage-id>`.
 //
-// Run by the Release workflow through changesets/action, after `pnpm build`. For each package
-// staged, it creates the git tag `<name>@<version>` and prints "New tag: <name>@<version>", the
-// line changesets/action reads to push tags and create GitHub releases. The tag and release
-// therefore appear when a version is staged, before it can be installed.
+// Run by the Release workflow through changesets/action/publish, after `pnpm build`. For each
+// package staged, it appends a `git-tag` event to the file named by CHANGESETS_OUTPUT, the way
+// the Changesets CLI does; the action then creates the tag `<name>@<version>` and the GitHub
+// release. Both therefore appear when a version is staged, before it can be installed.
 import { execFileSync, spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
@@ -64,7 +64,9 @@ for (const dir of readdirSync("packages")) {
     }
     throw new Error(`npm stage publish failed for ${tag}.`);
   }
-  run("git", ["tag", tag]);
   console.log(`${tag} is staged. Approve it on npmjs.com (Staged Packages) to publish it.`);
-  console.log(`New tag: ${tag}`);
+  if (process.env.CHANGESETS_OUTPUT) {
+    const event = { type: "git-tag", tag, packageName: pkg.name };
+    appendFileSync(process.env.CHANGESETS_OUTPUT, `${JSON.stringify(event)}\n`);
+  }
 }
