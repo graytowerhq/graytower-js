@@ -1,0 +1,1524 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Graytower API",
+    "version": "1.0.0",
+    "description": "Send server-side events and link Stripe payments to visitors.\n\nAuthenticate with a server key from Developer settings: `Authorization: Bearer gts_…`. Each key has one purpose (custom events or payment attribution); using it on the other endpoint returns `403 forbidden`.\n\n## Retries\n\nRetry with the **same eventIds**. Each eventId counts once per website for 24 hours, so a retry can never double count.\n\n| Outcome | Response | What to do |\n| --- | --- | --- |\n| Accepted | `accepted` | Done |\n| Already seen | `duplicate` | Done: this is a success |\n| Permanent problem with one event | `rejected` (batch) or a 4xx | Don't retry; log it once |\n| Temporary problem | `rate_limited`, `unavailable`, or any 5xx | Retry every unconfirmed event, after Retry-After when present |\n| Quota reached | `quota_exceeded` | Retry only after Retry-After |\n| Unknown outcome | Timeout, connection reset, unreadable body | Treat as temporary and retry |\n\nThe retry rule for every error code is in `x-graytower-retry`. Branch on `error.code`, never on `error.message`."
+  },
+  "servers": [
+    {
+      "url": "https://graytower.app"
+    }
+  ],
+  "security": [
+    {
+      "serverKey": []
+    }
+  ],
+  "x-graytower-retry": {
+    "invalid_payload": "permanent",
+    "stale_event": "permanent",
+    "unauthorized": "permanent",
+    "forbidden": "permanent",
+    "identity_mode_limited": "permanent",
+    "stripe_not_connected": "permanent",
+    "checkout_incomplete": "permanent",
+    "payment_intent_unavailable": "permanent",
+    "metadata_conflict": "permanent",
+    "payload_too_large": "permanent",
+    "rate_limited": "retry",
+    "quota_exceeded": "retry_after",
+    "internal_error": "retry",
+    "unavailable": "retry"
+  },
+  "x-graytower-limits": {
+    "singleBodyBytes": 16384,
+    "batchBodyBytes": 262144,
+    "batchOperations": 100,
+    "operationBytes": 16384,
+    "maxEventAgeMs": 86400000,
+    "maxFutureSkewMs": 300000
+  },
+  "paths": {
+    "/api/v1/events": {
+      "post": {
+        "operationId": "sendEvent",
+        "summary": "Send one event",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventOperation"
+              },
+              "example": {
+                "type": "account_created",
+                "eventId": "0193a3f0-7c4e-7a51-8b2d-4f6e9c1d2a3b",
+                "anonymousId": "123e4567-e89b-42d3-a456-426614174000",
+                "params": {
+                  "plan": "pro"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted, or already accepted earlier (duplicate).",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventResponse"
+                },
+                "example": {
+                  "data": {
+                    "eventId": "0193a3f0-7c4e-7a51-8b2d-4f6e9c1d2a3b",
+                    "status": "accepted"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_payload` (permanent), `stale_event` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "invalid_payload": {
+                    "value": {
+                      "error": {
+                        "code": "invalid_payload",
+                        "message": "The request body doesn't match the schema. See details.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA",
+                        "details": [
+                          {
+                            "path": "params.plan",
+                            "issue": "too_long"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "stale_event": {
+                    "value": {
+                      "error": {
+                        "code": "stale_event",
+                        "message": "The event is outside the accepted time window. See details.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA",
+                        "details": [
+                          {
+                            "path": "eventId",
+                            "issue": "too_old",
+                            "serverTime": "2026-12-05T12:00:00.000Z",
+                            "eventTime": "2026-12-04T09:30:00.000Z"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "value": {
+                      "error": {
+                        "code": "unauthorized",
+                        "message": "Missing or unknown API key.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "forbidden": {
+                    "value": {
+                      "error": {
+                        "code": "forbidden",
+                        "message": "This key can't be used for this endpoint.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "payload_too_large": {
+                    "value": {
+                      "error": {
+                        "code": "payload_too_large",
+                        "message": "The request body is too large.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` (retry), `quota_exceeded` (retry after)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "error": {
+                        "code": "rate_limited",
+                        "message": "Too many requests. Retry after the Retry-After delay.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  },
+                  "quota_exceeded": {
+                    "value": {
+                      "error": {
+                        "code": "quota_exceeded",
+                        "message": "The workspace reached its tracked-event limit. Retry after the Retry-After delay.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA",
+                        "retryAfter": 21600
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error` (retry)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "error": {
+                        "code": "internal_error",
+                        "message": "Something went wrong on our side. Retry with the same event IDs.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable` (retry)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "unavailable": {
+                    "value": {
+                      "error": {
+                        "code": "unavailable",
+                        "message": "The service is temporarily unavailable. Retry with the same event IDs.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events/batch": {
+      "post": {
+        "operationId": "sendEventBatch",
+        "summary": "Send up to 100 events",
+        "description": "At most 100 operations and 256 KB per request; each operation at most 16 KB. Operations are processed in order. A problem with one event rejects only that event; rate, quota and server errors fail the whole request with no results, so retry every event in it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRequest"
+              },
+              "example": {
+                "operations": [
+                  {
+                    "type": "account_created",
+                    "eventId": "0193a3f0-7c4e-7a51-8b2d-4f6e9c1d2a3b",
+                    "anonymousId": "123e4567-e89b-42d3-a456-426614174000",
+                    "params": {
+                      "plan": "pro"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "One result per operation, in request order.",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResponse"
+                },
+                "example": {
+                  "data": {
+                    "results": [
+                      {
+                        "eventId": "0193a3f0-7c4e-7a51-8b2d-4f6e9c1d2a3b",
+                        "status": "accepted"
+                      },
+                      {
+                        "eventId": "0193a3f0-7c4f-7b02-9c3e-5a7f0d2e3b4c",
+                        "status": "duplicate"
+                      },
+                      {
+                        "eventId": "0193a3f0-7c50-7c13-8d4f-6b8a1e3f4c5d",
+                        "status": "rejected",
+                        "error": {
+                          "code": "invalid_payload",
+                          "details": [
+                            {
+                              "path": "operations.2.type",
+                              "issue": "invalid_value"
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_payload` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "invalid_payload": {
+                    "value": {
+                      "error": {
+                        "code": "invalid_payload",
+                        "message": "The request body doesn't match the schema. See details.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA",
+                        "details": [
+                          {
+                            "path": "params.plan",
+                            "issue": "too_long"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "value": {
+                      "error": {
+                        "code": "unauthorized",
+                        "message": "Missing or unknown API key.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "forbidden": {
+                    "value": {
+                      "error": {
+                        "code": "forbidden",
+                        "message": "This key can't be used for this endpoint.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "payload_too_large": {
+                    "value": {
+                      "error": {
+                        "code": "payload_too_large",
+                        "message": "The request body is too large.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` (retry), `quota_exceeded` (retry after)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "error": {
+                        "code": "rate_limited",
+                        "message": "Too many requests. Retry after the Retry-After delay.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  },
+                  "quota_exceeded": {
+                    "value": {
+                      "error": {
+                        "code": "quota_exceeded",
+                        "message": "The workspace reached its tracked-event limit. Retry after the Retry-After delay.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA",
+                        "retryAfter": 21600
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error` (retry)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "error": {
+                        "code": "internal_error",
+                        "message": "Something went wrong on our side. Retry with the same event IDs.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable` (retry)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "unavailable": {
+                    "value": {
+                      "error": {
+                        "code": "unavailable",
+                        "message": "The service is temporarily unavailable. Retry with the same event IDs.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payments/attribution": {
+      "post": {
+        "operationId": "attributePayment",
+        "summary": "Link a Stripe payment to a visitor or user",
+        "description": "Stripe stays the source of truth for the amount: this only records who paid. Call it once a PaymentIntent exists: right after creating a PaymentIntent, or after a Checkout Session completes (a new Checkout Session may not have one yet).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentAttributionRequest"
+              },
+              "example": {
+                "paymentIntentId": "pi_3QxYzAbCdEfGhIjK",
+                "visitorId": "123e4567-e89b-42d3-a456-426614174000",
+                "userId": "user_42"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The attribution is recorded.",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributionResponse"
+                },
+                "example": {
+                  "data": {
+                    "paymentIntentId": "pi_3QxYzAbCdEfGhIjK",
+                    "updated": true,
+                    "ingested": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_payload` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "invalid_payload": {
+                    "value": {
+                      "error": {
+                        "code": "invalid_payload",
+                        "message": "The request body doesn't match the schema. See details.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA",
+                        "details": [
+                          {
+                            "path": "params.plan",
+                            "issue": "too_long"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "value": {
+                      "error": {
+                        "code": "unauthorized",
+                        "message": "Missing or unknown API key.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "forbidden": {
+                    "value": {
+                      "error": {
+                        "code": "forbidden",
+                        "message": "This key can't be used for this endpoint.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`identity_mode_limited` (permanent), `stripe_not_connected` (permanent), `checkout_incomplete` (permanent), `payment_intent_unavailable` (permanent), `metadata_conflict` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "identity_mode_limited": {
+                    "value": {
+                      "error": {
+                        "code": "identity_mode_limited",
+                        "message": "This website uses cookieless tracking, so it can't link a visitorId. Send a userId instead.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA",
+                        "details": [
+                          {
+                            "path": "visitorId",
+                            "issue": "cookieless_website"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "stripe_not_connected": {
+                    "value": {
+                      "error": {
+                        "code": "stripe_not_connected",
+                        "message": "Stripe isn't connected for this website. Connect it before attributing payments.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  },
+                  "checkout_incomplete": {
+                    "value": {
+                      "error": {
+                        "code": "checkout_incomplete",
+                        "message": "The Checkout Session has no payment yet.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  },
+                  "payment_intent_unavailable": {
+                    "value": {
+                      "error": {
+                        "code": "payment_intent_unavailable",
+                        "message": "The connected Stripe account has no payment for this object (it doesn't exist there, or the Checkout Session has no PaymentIntent).",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  },
+                  "metadata_conflict": {
+                    "value": {
+                      "error": {
+                        "code": "metadata_conflict",
+                        "message": "The Stripe object is already attributed to a different visitor or user.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "payload_too_large": {
+                    "value": {
+                      "error": {
+                        "code": "payload_too_large",
+                        "message": "The request body is too large.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited` (retry)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "rate_limited": {
+                    "value": {
+                      "error": {
+                        "code": "rate_limited",
+                        "message": "Too many requests. Retry after the Retry-After delay.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error` (retry)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "internal_error": {
+                    "value": {
+                      "error": {
+                        "code": "internal_error",
+                        "message": "Something went wrong on our side. Retry with the same event IDs.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable` (retry)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "unavailable": {
+                    "value": {
+                      "error": {
+                        "code": "unavailable",
+                        "message": "The service is temporarily unavailable. Retry with the same event IDs.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "serverKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A server key (gts_…) from Developer settings."
+      }
+    },
+    "headers": {
+      "Request-Id": {
+        "description": "Unique per request. Quote it when asking for support.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "X-RateLimit-Limit": {
+        "description": "Requests allowed per window for this website.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-RateLimit-Remaining": {
+        "description": "Requests left in the current window.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-RateLimit-Reset": {
+        "description": "When the window resets, in Unix seconds.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "Retry-After": {
+        "description": "Seconds to wait before retrying.",
+        "schema": {
+          "type": "integer"
+        }
+      }
+    },
+    "schemas": {
+      "EventOperation": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "pattern": "^[a-z0-9_:-]{1,64}$",
+            "description": "Your event name: lowercase letters, digits, _, : and -. Graytower's built-in event names are reserved.",
+            "not": {
+              "enum": [
+                "identify",
+                "signup",
+                "reset",
+                "pageview",
+                "event",
+                "checkout_started",
+                "payment",
+                "free_trial",
+                "trial_started",
+                "trial_converted",
+                "subscription_started",
+                "subscription_upgraded",
+                "subscription_downgraded",
+                "subscription_renewed",
+                "subscription_cancel_scheduled",
+                "subscription_reactivated",
+                "subscription_ended"
+              ]
+            },
+            "examples": ["account_created"]
+          },
+          "eventId": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
+            "description": "A UUIDv7 you generate once per event and reuse on every retry. Its time must be within the last 24 hours (and at most 5 minutes ahead). Graytower counts each eventId once per website.",
+            "examples": ["0193a3f0-7c4e-7a51-8b2d-4f6e9c1d2a3b"]
+          },
+          "anonymousId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "The visitor's ID from the browser tracker, so the event joins their journey. On cookieless websites it's ignored."
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "When the event happened. If omitted, Graytower uses the time inside the UUIDv7 eventId, so every retry stores the same event. ISO 8601 with a timezone, within the last 24 hours and at most 5 minutes ahead."
+          },
+          "params": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z0-9_-]{1,64}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 255,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+            },
+            "description": "Up to 10 string values. Numbers and booleans aren't converted: send them as strings.",
+            "maxProperties": 10
+          },
+          "kind": {
+            "type": "string",
+            "const": "event",
+            "description": "Optional. \"event\" is the only kind today; identify arrives in a later version."
+          }
+        },
+        "required": ["type", "eventId", "anonymousId"],
+        "additionalProperties": false
+      },
+      "BatchRequest": {
+        "type": "object",
+        "properties": {
+          "operations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/EventOperation"
+            }
+          }
+        },
+        "required": ["operations"],
+        "additionalProperties": false
+      },
+      "PaymentAttributionRequest": {
+        "type": "object",
+        "properties": {
+          "checkoutSessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^cs_[A-Za-z0-9_]+$",
+            "description": "A Checkout Session on the connected Stripe account."
+          },
+          "paymentIntentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^pi_[A-Za-z0-9_]+$",
+            "description": "A PaymentIntent on the connected Stripe account."
+          },
+          "visitorId": {
+            "type": "string",
+            "description": "The visitor's ID from the browser tracker. Not available on cookieless websites.",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+          },
+          "userId": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Your own user ID. Leading and trailing spaces are trimmed.",
+            "minLength": 1,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Exactly one of checkoutSessionId or paymentIntentId, and at least one of visitorId or userId.",
+        "allOf": [
+          {
+            "oneOf": [
+              {
+                "required": ["checkoutSessionId"]
+              },
+              {
+                "required": ["paymentIntentId"]
+              }
+            ]
+          },
+          {
+            "anyOf": [
+              {
+                "required": ["visitorId"]
+              },
+              {
+                "required": ["userId"]
+              }
+            ]
+          }
+        ]
+      },
+      "EventResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "eventId": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["accepted", "duplicate"],
+                "description": "duplicate means this eventId was already accepted. It is a success: stop retrying."
+              }
+            },
+            "required": ["eventId", "status"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["data"],
+        "additionalProperties": false
+      },
+      "BatchResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "results": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "eventId": {
+                          "type": ["string", "null"]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": ["accepted", "duplicate"],
+                          "description": "duplicate means this eventId was already accepted. It is a success: stop retrying."
+                        }
+                      },
+                      "required": ["eventId", "status"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "eventId": {
+                          "description": "null when the operation had no readable eventId.",
+                          "type": ["string", "null"]
+                        },
+                        "status": {
+                          "type": "string",
+                          "const": "rejected"
+                        },
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": ["invalid_payload", "stale_event"]
+                            },
+                            "details": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "description": "Where the problem is, as a dotted path into the request.",
+                                    "type": "string"
+                                  },
+                                  "issue": {
+                                    "type": "string",
+                                    "description": "A short, stable name for the problem, such as too_long or not_uuid_v7."
+                                  },
+                                  "serverTime": {
+                                    "description": "stale_event only: the server's clock.",
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                  },
+                                  "eventTime": {
+                                    "description": "stale_event only: the time held in the event.",
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                  }
+                                },
+                                "required": ["issue"],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": ["code", "details"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["eventId", "status", "error"],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "description": "One result per operation, in request order."
+              }
+            },
+            "required": ["results"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["data"],
+        "additionalProperties": false
+      },
+      "AttributionResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "paymentIntentId": {
+                "type": "string"
+              },
+              "updated": {
+                "type": "boolean",
+                "description": "Whether this request wrote the IDs to Stripe (PaymentIntent metadata, or the userId on the Customer). false when they were already there."
+              },
+              "ingested": {
+                "type": "boolean",
+                "description": "Whether the payment has succeeded and is now recorded in Graytower with this attribution. false for a payment that hasn't succeeded yet: it's attributed when Stripe reports it."
+              }
+            },
+            "required": ["paymentIntentId", "updated", "ingested"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["data"],
+        "additionalProperties": false
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "invalid_payload",
+                  "stale_event",
+                  "unauthorized",
+                  "forbidden",
+                  "identity_mode_limited",
+                  "stripe_not_connected",
+                  "checkout_incomplete",
+                  "payment_intent_unavailable",
+                  "metadata_conflict",
+                  "payload_too_large",
+                  "rate_limited",
+                  "quota_exceeded",
+                  "internal_error",
+                  "unavailable"
+                ],
+                "description": "Stable. Branch on this, never on message."
+              },
+              "message": {
+                "type": "string",
+                "description": "For humans. May change."
+              },
+              "requestId": {
+                "type": "string",
+                "description": "Also in the Request-Id header. Quote it when asking for support."
+              },
+              "details": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "description": "Where the problem is, as a dotted path into the request.",
+                      "type": "string"
+                    },
+                    "issue": {
+                      "type": "string",
+                      "description": "A short, stable name for the problem, such as too_long or not_uuid_v7."
+                    },
+                    "serverTime": {
+                      "description": "stale_event only: the server's clock.",
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "eventTime": {
+                      "description": "stale_event only: the time held in the event.",
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": ["issue"],
+                  "additionalProperties": false
+                }
+              },
+              "retryAfter": {
+                "description": "quota_exceeded only: seconds to wait, same as Retry-After.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["code", "message", "requestId"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["error"],
+        "additionalProperties": false
+      }
+    }
+  }
+}

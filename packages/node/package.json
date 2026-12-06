@@ -1,0 +1,117 @@
+{
+  "name": "@graytower/node",
+  "version": "0.0.0",
+  "description": "Send custom events and attribute Stripe payments to Graytower from your backend: Node.js, Bun, Deno, Vercel, and Cloudflare Workers.",
+  "license": "MIT",
+  "author": "Graytower <dev@graytower.app>",
+  "homepage": "https://graytower.app/docs/developers/node-sdk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/graytowerhq/graytower-js.git",
+    "directory": "packages/node"
+  },
+  "bugs": {
+    "url": "https://github.com/graytowerhq/graytower-js/issues"
+  },
+  "keywords": [
+    "graytower",
+    "analytics",
+    "server-side",
+    "events",
+    "stripe",
+    "attribution"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.cts",
+  "exports": {
+    ".": {
+      "workerd": {
+        "import": {
+          "types": "./dist/edge.d.ts",
+          "default": "./dist/edge.js"
+        },
+        "require": {
+          "types": "./dist/edge.d.cts",
+          "default": "./dist/edge.cjs"
+        }
+      },
+      "edge-light": {
+        "import": {
+          "types": "./dist/edge.d.ts",
+          "default": "./dist/edge.js"
+        },
+        "require": {
+          "types": "./dist/edge.d.cts",
+          "default": "./dist/edge.cjs"
+        }
+      },
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsup",
+    "generate": "node scripts/generate-contract.mjs",
+    "generate:check": "node scripts/generate-contract.mjs --check",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:types": "node scripts/check-consumer-types.mjs",
+    "lint:package": "publint --strict && attw --pack .",
+    "size": "size-limit",
+    "smoke": "node smoke/run.mjs"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
+    "@size-limit/esbuild": "14.3.0",
+    "@size-limit/file": "14.3.0",
+    "@types/node": "20.19.43",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "edge-runtime": "4.0.1",
+    "miniflare": "4.20260730.0",
+    "publint": "0.3.25",
+    "size-limit": "14.3.0",
+    "tsup": "8.5.1",
+    "typescript": "5.9.3",
+    "typescript-5.0": "npm:typescript@5.0.4",
+    "typescript-latest": "npm:typescript@7.0.2",
+    "vitest": "3.2.7"
+  },
+  "size-limit": [
+    {
+      "name": "Node entry (minified + gzipped)",
+      "path": "dist/index.js",
+      "import": "*",
+      "limit": "10 KB",
+      "gzip": true
+    },
+    {
+      "name": "Edge entry (minified + gzipped)",
+      "path": "dist/edge.js",
+      "import": "*",
+      "limit": "10 KB",
+      "gzip": true
+    }
+  ]
+}
