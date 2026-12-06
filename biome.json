@@ -8,7 +8,14 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!**/dist", "!**/coverage", "!**/pnpm-lock.yaml", "!**/src/generated"]
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/coverage",
+      "!**/pnpm-lock.yaml",
+      "!**/src/generated",
+      "!**/.changeset/*.md"
+    ]
   },
   "formatter": {
     "enabled": true,

@@ -1,0 +1,255 @@
+# @graytower/node
+
+Send custom events and attribute Stripe payments to [Graytower](https://graytower.app) from your backend. Batching, retries, and safe deduplication are built in.
+
+Runs on Node.js 20+, Bun, Deno, Vercel Functions (Node and Edge), and Cloudflare Workers. No runtime dependencies.
+
+> **0.x:** the API may still change between minor versions. See the [changelog](./CHANGELOG.md).
+
+## Quick start
+
+```sh
+npm install @graytower/node
+```
+
+Create a **Custom events** server key in **Website → Settings → Developer → Server API keys**, and set it as `GRAYTOWER_SERVER_EVENT_KEY` in your server's environment.
+
+```ts
+import { Graytower } from "@graytower/node";
+
+const graytower = new Graytower(); // reads GRAYTOWER_SERVER_EVENT_KEY
+
+// In your signup handler:
+graytower.track("account_created", {
+  anonymousId: request.cookies.get("_gt_id")?.value, // the visitor's Graytower ID
+  params: { plan: "pro" },
+});
+```
+
+The event joins that visitor's journey in Graytower, next to their pageviews and payments.
+
+On a long-running server (Docker, Kubernetes, Railway, Fly, a VM), send what's queued before the process stops:
+
+```ts
+process.on("SIGTERM", () => graytower.shutdown());
+```
+
+In serverless functions and on Edge runtimes, see [Serverless and Edge](#serverless-and-edge).
+
+## The visitor ID
+
+`anonymousId` is the value of the `_gt_id` cookie that the Graytower tracker sets in the browser. Read it from the request that triggered the action. Don't invent one: a new UUID creates a new, separate visitor, and the event won't join the journey.
+
+On a website with cookieless tracking, Graytower keeps no visitor profiles. `anonymousId` is still required, but each event is stored on its own.
+
+## `track()` or `send()`
+
+|                   | `track()`                                  | `send()`                                           |
+| ----------------- | ------------------------------------------ | -------------------------------------------------- |
+| Returns           | At once (`void`)                           | A promise with the API's answer                    |
+| Delivery          | Queued, batched, retried in the background | Sent now, a few retries within about 5 seconds     |
+| On failure        | Never throws; reports to `onError`         | Throws a `GraytowerError` subclass                 |
+| Retries an outage | For up to 30 minutes                       | No: your job runner retries                        |
+| Use it for        | Most events                                | Events you must confirm, inside a job that retries |
+
+```ts
+const result = await graytower.send("account_created", { anonymousId, eventId });
+// { status: "accepted" | "duplicate", eventId, requestId }
+```
+
+Every event gets a UUIDv7 `eventId`, and every retry reuses it, so an event counts once even when a response is lost and the request is sent again. When your own job retries `send()`, create the ID once with `createEventId()`, store it with the job, and pass it on every attempt:
+
+```ts
+import { createEventId } from "@graytower/node";
+
+const eventId = job.data.eventId ?? createEventId(); // saved with the job
+await graytower.send("account_created", { anonymousId, eventId });
+```
+
+`duplicate` is a success: Graytower already had that event. Events are deduplicated per website for 24 hours, by `eventId`.
+
+## Payment attribution
+
+`payments.attribute()` tells Graytower who made a Stripe payment, so its revenue is credited to the right source. Stripe stays the source of truth for amounts and refunds: this only records who paid. It needs a separate **Stripe attribution** key, set as `GRAYTOWER_STRIPE_ATTRIBUTION_KEY` (or passed as `paymentsApiKey`).
+
+```ts
+await graytower.payments.attribute({
+  paymentIntentId: intent.id, // or checkoutSessionId: session.id, once it has completed
+  visitorId, // the _gt_id cookie
+  userId: user.id, // optional: your own immutable user ID
+});
+```
+
+It's always sent directly, never queued, and rejects when the attribution wasn't recorded. Without a Stripe attribution key it rejects with `AuthError`; events keep working.
+
+## Serverless and Edge
+
+A serverless function is frozen as soon as it responds, so a background timer may never fire. On AWS Lambda, Vercel, Netlify, Google Cloud Functions and Cloud Run, Azure Functions, Deno Deploy, Vercel Edge, and Cloudflare Workers, the SDK sends events right away instead of waiting to batch them.
+
+**Sending right away doesn't keep the function alive.** Wait for delivery before the function returns, or hand it to the platform's `waitUntil`:
+
+```ts
+// Next.js (App Router): after() runs once the response is sent.
+import { after } from "next/server";
+
+graytower.track("account_created", { anonymousId });
+after(() => graytower.flush());
+```
+
+```ts
+// Vercel Functions without Next.js
+import { waitUntil } from "@vercel/functions";
+
+graytower.track("account_created", { anonymousId });
+waitUntil(graytower.flush());
+```
+
+```ts
+// AWS Lambda, Netlify, Google Cloud: flush before returning.
+graytower.track("account_created", { anonymousId });
+await graytower.flush();
+return { statusCode: 200 };
+```
+
+`flush()` waits until the queue is empty or `timeoutMs` (10 seconds by default) has passed, so an outage can't hold your function open. Events it couldn't send stay queued for the next invocation.
+
+### Cloudflare Workers
+
+Workers don't allow work started in one request to finish in another, so create a client **per request** (it's cheap: no timers start) and pass `ctx`. Every delivery is then registered with `ctx.waitUntil()`:
+
+```ts
+import { Graytower } from "@graytower/node";
+
+export default {
+  async fetch(request, env, ctx) {
+    const graytower = new Graytower({ apiKey: env.GRAYTOWER_SERVER_EVENT_KEY, ctx });
+    graytower.track("account_created", { anonymousId });
+    return new Response("ok");
+  },
+};
+```
+
+### Choosing the mode yourself
+
+`flushMode: "batched"` or `"immediate"` overrides the detection, for example on Cloud Run with always-allocated CPU, or a long-running container that happens to set `VERCEL` or `K_SERVICE`.
+
+## Configuration
+
+```ts
+new Graytower({ apiKey, paymentsApiKey, flushAt: 50, debug: true });
+```
+
+| Option              | Default                                   | Notes                                                                              |
+| ------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| `apiKey`            | `GRAYTOWER_SERVER_EVENT_KEY`              | A Custom events key. Without one, the client does nothing and logs one warning.    |
+| `paymentsApiKey`    | `GRAYTOWER_STRIPE_ATTRIBUTION_KEY`        | A Stripe attribution key, used only by `payments.attribute()`.                     |
+| `baseUrl`           | `https://graytower.app`                   | For a proxy. Must be `https://`, except `localhost`, `127.0.0.1`, and `[::1]`.     |
+| `allowInsecureHttp` | `false`                                   | Allow another plain-`http://` `baseUrl`. The key is then sent unencrypted.         |
+| `disabled`          | `false`                                   | Do nothing, on purpose (tests, local development). `send()` resolves `disabled`.   |
+| `flushAt`           | `20`                                      | Send once this many events are queued.                                             |
+| `flushIntervalMs`   | `5000`                                    | Send queued events at most this long after the first one.                          |
+| `flushMode`         | `"auto"`                                  | `"immediate"` or `"batched"` override the serverless detection.                    |
+| `maxQueueSize`      | `1000`                                    | Beyond this, the oldest queued events are dropped and reported (`queue_overflow`). |
+| `timeoutMs`         | `10000`                                   | Per request, and the default wait of `flush()`.                                    |
+| `retry`             | 30 min queued; 3 attempts / 5 s direct    | `{ maxQueuedRetryMs, maxDirectAttempts, maxDirectMs }`                             |
+| `onError`           | Logs each error code once every 5 minutes | Called with a `GraytowerError` for every dropped, rejected, or invalid event.      |
+| `logger`            | `console`                                 | Anything with `debug`, `warn`, and `error`: pino, winston, …                       |
+| `debug`             | `false`                                   | Logs event names, IDs, statuses, and `Request-Id`s. Never the key or params.       |
+| `fetch`             | global `fetch`                            | For tests, corporate proxies, or a custom agent.                                   |
+| `ctx`               |                                           | Cloudflare Workers: the request's `ctx`, for `waitUntil()`.                        |
+
+The constructor never throws, even for a wrong key or invalid options: that would crash your server when the module loads. It logs one clear error instead (for example, "This is a read analytics key (gtr_)"), `track()` does nothing, and `send()` rejects with the reason.
+
+## Errors
+
+`send()` and `payments.attribute()` reject with one of these classes. `track()` never throws; the same errors go to `onError`. Branch on `error.code` (stable), never on `error.message`.
+
+| Class             | Codes                                                             | What to do                                                          |
+| ----------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `ValidationError` | `invalid_payload`, `payload_too_large`, `invalid_config`          | Fix the input. `details` names each field.                          |
+| `AuthError`       | `unauthorized`, `forbidden`, `invalid_api_key`, `missing_api_key` | Check the key and its purpose.                                      |
+| `RateLimitError`  | `rate_limited`                                                    | Retry after `retryAfter` seconds.                                   |
+| `QuotaError`      | `quota_exceeded`                                                  | Events are refused until `retryAfter` seconds pass.                 |
+| `StaleEventError` | `stale_event`                                                     | Don't retry: the event is over 24 hours old, or the clock is wrong. |
+| `NetworkError`    | `network_error`, `timeout`, `invalid_response`                    | Retry with the same `eventId`: it may or may not be stored.         |
+| `GraytowerError`  | every other code, such as `unavailable` or `metadata_conflict`    | Retry when `error.retryable` is `true`.                             |
+
+Every error has `code`, `message`, `retryable`, `requestId` (quote it to support), `status`, `details`, and `eventIds`.
+
+```ts
+import { GraytowerError, RateLimitError } from "@graytower/node";
+
+try {
+  await graytower.send("account_created", { anonymousId, eventId });
+} catch (error) {
+  if (error instanceof RateLimitError) {
+    await job.retryIn(error.retryAfter ?? 60);
+  } else if (error instanceof GraytowerError && !error.retryable) {
+    // Permanent: retrying can't help. Log it and move on.
+    logger.error({ code: error.code, requestId: error.requestId }, "Graytower refused the event");
+  } else {
+    throw error; // temporary: let the job runner retry, with the same eventId
+  }
+}
+```
+
+## Typed events
+
+Describe your events once to get autocomplete and type checks on `track()` and `send()`. Use `never` for events without params.
+
+```ts
+const graytower = new Graytower<{
+  account_created: { plan: "free" | "pro" };
+  invite_sent: { role?: string };
+  logged_in: never;
+}>();
+
+graytower.track("account_created", { anonymousId, params: { plan: "pro" } }); // ok
+graytower.track("account_created", { anonymousId }); // error: params are required
+```
+
+## Reliability
+
+- **No double counting.** Every retry reuses the event's `eventId`, and Graytower counts each one once.
+- **Retries that outlast an outage.** Queued events are retried with exponential backoff (0.5 s doubling, capped at 60 s, with jitter) for up to 30 minutes, honouring `Retry-After`. A 10-minute outage loses nothing.
+- **What's never retried.** Events the API rejects as invalid, and requests refused for the key, are reported once through `onError` and dropped.
+- **Usage limits.** On `quota_exceeded`, sending pauses until the limit resets. Events that can't wait that long are dropped and reported.
+- **One request at a time,** in the order events were tracked. Batches respect the API's limits of 100 events and 256 KB.
+- **The queue lives in memory.** A crash or a killed process loses what's queued. For events that must never be lost, call `send()` from a job queue that retries (Inngest, BullMQ, a database outbox), with an `eventId` stored with the job.
+- **`stats()`** returns `queued`, `deliveredEvents`, `rejectedEvents`, and `droppedEvents` for your monitoring.
+- **`shutdown({ timeoutMs })`** (5 seconds by default) sends what's queued at once, cutting any backoff wait short, keeps retrying while a retry fits in `timeoutMs`, and reports what's left. Call it on `SIGTERM`: Node's `beforeExit` doesn't fire on signals or `process.exit()`.
+
+## Troubleshooting
+
+- Set `debug: true` to log every request with its `Request-Id`. Quote the `Request-Id` (also on `error.requestId`) when you contact support.
+- `forbidden` means the key is real but has the other purpose: events need a Custom events key, payments a Stripe attribution key.
+- `stale_event` with `issue: "in_future"` or `"too_old"` means the clock of the machine that created the `eventId` is off. Compare `details[0].serverTime` with `details[0].eventTime`, and turn on time sync.
+- Test-mode keys (`gtt_…`) are accepted by the SDK, but Graytower doesn't issue them yet: the API answers them with `403` until test mode ships.
+
+## Compatibility
+
+|                | Supported                                                                  |
+| -------------- | -------------------------------------------------------------------------- |
+| Node.js        | 20, 22, 24, and newer. Support for Node 20 ends in the next major version. |
+| Other runtimes | Bun, Deno, Vercel Functions (Node and Edge), Cloudflare Workers            |
+| TypeScript     | 5.0 and newer                                                              |
+| Modules        | ESM and CommonJS                                                           |
+| API            | Graytower API v1                                                           |
+
+Every runtime above runs in CI on each change.
+
+## What the SDK sends
+
+Only what you pass to it, to the Graytower API at `baseUrl`. Requests carry a `User-Agent` such as `graytower-node/0.1.0 (node/22.11.0; api/v1)`, so Graytower can see which SDK and API versions are in use and contact users of versions with known problems. The SDK collects no other usage data.
+
+Don't put personal data such as email addresses in event params.
+
+## Links
+
+- [Node SDK docs](https://graytower.app/docs/developers/node-sdk)
+- [Events API](https://graytower.app/docs/developers/events-api), [Errors and retries](https://graytower.app/docs/developers/errors-and-retries), [OpenAPI document](https://graytower.app/api/v1/openapi.json)
+- [Security policy](https://github.com/graytowerhq/graytower-js/security/policy)
+
+## License
+
+[MIT](./LICENSE)

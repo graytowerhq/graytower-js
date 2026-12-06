@@ -117,7 +117,7 @@ export interface FlushOptions {
 }
 
 export interface ShutdownOptions {
-  /** Time for the last delivery attempt. Default 5000 ms. */
+  /** How long shutdown() keeps trying to send what is queued. Default 5000 ms. */
   timeoutMs?: number;
 }
 
@@ -166,9 +166,10 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
   #lastError: GraytowerError | undefined;
   /** Aborted by `shutdown()` to cut backoff waits short. */
   #wake = new AbortController();
-  /** Aborted when `shutdown()` runs out of time, to stop a request in flight. */
+  /** Aborted when `shutdown()` runs out of time, to stop a request in flight or a wait. */
   #stop = new AbortController();
-  #finalAttempt = false;
+  /** Set by `shutdown()`: retries continue only while they fit before this time. */
+  #shutdownDeadline: number | undefined;
   #terminated = false;
   #closed = false;
   #shutdown: Promise<void> | undefined;
@@ -330,7 +331,8 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
   }
 
   /**
-   * Makes one last attempt to send everything queued, then stops all timers. Events still unsent
+   * Sends everything queued, cutting any backoff wait short and retrying only while a retry fits
+   * in `timeoutMs`, then stops all timers. Events still unsent
    * after `timeoutMs` are reported through `onError`. Safe to call more than once.
    * Wire it to SIGTERM on long-running servers: `process.on("SIGTERM", () => graytower.shutdown())`.
    */
@@ -428,14 +430,18 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
 
   /** Sends batches until the queue is empty, waiting out backoff and quota pauses. */
   async #work(): Promise<void> {
-    while (this.#queue.length > 0 && !this.#terminated) {
+    while (this.#queue.length > 0 && !this.#terminated && !this.#stop.signal.aborted) {
       const now = this.#clock.now();
-      if (now < this.#pausedUntil && !this.#finalAttempt) {
+      if (now < this.#pausedUntil) {
+        const deadline = this.#shutdownDeadline;
+        // During shutdown, wait only when the retry can still happen before the deadline.
+        if (deadline !== undefined && this.#pausedUntil >= deadline) break;
         this.#dropExpired(this.#pausedUntil);
         if (this.#queue.length === 0) break;
         await sleep(this.#clock, this.#pausedUntil - now, {
-          signal: this.#wake.signal,
-          unref: true,
+          signal: deadline === undefined ? this.#wake.signal : this.#stop.signal,
+          // A background wait never keeps the process alive; a wait inside shutdown() does.
+          unref: deadline === undefined,
         });
         continue;
       }
@@ -457,7 +463,6 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
       this.#inFlight = [];
       const outcome = interpret(result, 202, ids, parseBatch(ids));
       this.#handleBatch(outcome, batch);
-      if (this.#finalAttempt && outcome.kind !== "ok" && outcome.kind !== "permanent") break;
     }
   }
 
@@ -566,7 +571,9 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
       this.#intervalTimer = undefined;
     }
     if (this.#eventsActive() && (this.#queue.length > 0 || this.#worker)) {
-      this.#finalAttempt = true;
+      // Cut any backoff wait short and try at once; then retry only while it fits in timeoutMs.
+      this.#shutdownDeadline = this.#clock.now() + timeoutMs;
+      this.#pausedUntil = 0;
       this.#wake.abort();
       let timer: unknown;
       const timedOut = new Promise<"timeout">((resolve) => {
@@ -581,7 +588,7 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
             break;
           }
           if (this.#queue.length > 0 && !this.#worker) {
-            // The last attempt failed with a temporary error: stop here.
+            // The next retry wouldn't fit before the deadline: stop here.
             break;
           }
         }
