@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"],
+  // Compiled against the built package by `pnpm test:types`, after `pnpm build`.
+  "exclude": ["test/types"]
+}

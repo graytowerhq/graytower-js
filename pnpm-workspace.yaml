@@ -1,2 +1,7 @@
 packages:
   - "packages/*"
+
+# Dependencies allowed to run install scripts. Everything else is refused.
+allowBuilds:
+  esbuild: true
+  workerd: true
