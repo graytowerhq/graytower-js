@@ -366,15 +366,48 @@ describe("shutdown()", () => {
     expect(errors).toHaveLength(0);
   });
 
-  it("reports events still unsent when the last attempt fails", async () => {
+  it("keeps retrying a brief failure until its timeout, so a blip doesn't lose events", async () => {
+    const { client, api, errors } = setup();
+    const ids = trackMany(client, 2);
+    let calls = 0;
+    api.handler = (r) => (++calls === 1 ? apiError(503, "unavailable") : acceptAll(r));
+    const done = client.shutdown({ timeoutMs: 5000 });
+    await vi.advanceTimersByTimeAsync(500); // the first backoff, with random() = 1
+    await done;
+    expect(errors).toHaveLength(0);
+    expect(api.batchedIds()).toEqual([...ids, ...ids]);
+    expect(client.stats()).toMatchObject({ queued: 0, deliveredEvents: 2 });
+  });
+
+  it("reports events still unsent when no retry fits in its timeout", async () => {
     const { client, api, errors } = setup();
     const ids = trackMany(client, 2);
     api.handler = () => apiError(503, "unavailable");
-    await client.shutdown();
+    let done = false;
+    void client.shutdown({ timeoutMs: 5000 }).then(() => {
+      done = true;
+    });
+    // Attempts at 0, 0.5 s, 1.5 s and 3.5 s; the next backoff (8 s) would pass the deadline.
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(done).toBe(true);
+    expect(api.requests).toHaveLength(4);
     expect(errors.map((e) => e.code)).toEqual(["shutdown_unsent"]);
     expect(errors[0]?.eventIds).toEqual(ids);
     expect(client.stats()).toMatchObject({ queued: 0, droppedEvents: 2 });
+  });
+
+  it("doesn't wait for a Retry-After longer than its timeout", async () => {
+    const { client, api, errors } = setup();
+    trackMany(client, 1);
+    api.handler = () => apiError(429, "rate_limited", {}, { "retry-after": "60" });
+    let done = false;
+    void client.shutdown({ timeoutMs: 5000 }).then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
     expect(api.requests).toHaveLength(1);
+    expect(errors.map((e) => e.code)).toEqual(["shutdown_unsent"]);
   });
 
   it("aborts a hanging request when its timeout passes", async () => {
