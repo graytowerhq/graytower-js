@@ -207,7 +207,7 @@ jobs:
           echo "::error::openapi/v1.json differs from the live API. See the issue opened by this run."
           exit 1
 
-  # Against a real Graytower deployment, with a dedicated CI website. Skipped until the
+  # Against a real Graytower deployment, with a dedicated CI website and a gtt_ test key. Skipped until the
   # repository variable GRAYTOWER_CI_BASE_URL and the secret GRAYTOWER_CI_EVENT_KEY exist.
   # Not part of `required`: it depends on a deployment outside this repository.
   integration:

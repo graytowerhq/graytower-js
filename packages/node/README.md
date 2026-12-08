@@ -127,6 +127,31 @@ await stripe.customers.create({
 
 `checkoutMetadata()` leaves out an ID that's missing or that Graytower would refuse (a visitor ID that isn't a `_gt_id` value; an empty user ID, or one over 256 characters), so a bad value never reaches Stripe. It never throws. Use an ID from your own database as `userId`, never an email.
 
+## Test mode
+
+When you create a server key in **Developer settings**, choose **Test** instead of **Live**. A test key starts with `gtt_` instead of `gts_`. Use it in development, staging, and CI. Nothing changes in your code:
+
+```sh
+GRAYTOWER_SERVER_EVENT_KEY=gtt_…
+GRAYTOWER_STRIPE_ATTRIBUTION_KEY=gtt_…
+```
+
+A test key goes through the same validation, deduplication, and answers as a live key, so `accepted`, `duplicate`, and every error code mean the same thing. What it doesn't do:
+
+- **Nothing reaches your reports**, visitor data, or event allowance. Instead, the website keeps its last 100 test requests, listed in **Developer settings**, so you can see what arrived.
+- **Test and live `eventId`s are deduplicated separately**, and test deduplication covers only those 100 stored requests.
+- **Test keys have a lower rate limit**, so don't load-test with them.
+- **`payments.attribute()` validates and writes nothing** to Stripe or Graytower. It resolves with `test: true` and `updated: false`. Given a `checkoutSessionId`, it doesn't ask Stripe for the PaymentIntent either, so `paymentIntentId` is `null`.
+
+```ts
+const result = await graytower.payments.attribute({ checkoutSessionId: session.id, visitorId });
+if (result.status === "attributed" && result.test) {
+  // A test key: the request was valid, and nothing was recorded.
+}
+```
+
+Switch to the `gts_` key in production. The SDK accepts either kind, and a key of the wrong purpose answers `forbidden` in both modes.
+
 ## Serverless and Edge
 
 A serverless function is frozen as soon as it responds, so a background timer may never fire. On AWS Lambda, Vercel, Netlify, Google Cloud Functions and Cloud Run, Azure Functions, Deno Deploy, Vercel Edge, and Cloudflare Workers, the SDK sends events right away instead of waiting to batch them.
@@ -269,7 +294,7 @@ graytower.track("account_created", { anonymousId }); // error: params are requir
 - Set `debug: true` to log every request with its `Request-Id`. Quote the `Request-Id` (also on `error.requestId`) when you contact support.
 - `forbidden` means the key is real but has the other purpose: events need a Custom events key, payments a Stripe attribution key.
 - `stale_event` with `issue: "in_future"` or `"too_old"` means the clock of the machine that created the `eventId` is off. Compare `details[0].serverTime` with `details[0].eventTime`, and turn on time sync.
-- A test key (`gtt_…`) is validated like a live key but writes nothing. `payments.attribute()` then resolves with `test: true`, and with `paymentIntentId: null` when you passed a `checkoutSessionId`.
+- Events sent with a test key (`gtt_…`) never show up in reports. Look for them in the website's recent test requests in **Developer settings** (see [Test mode](#test-mode)).
 
 ## Compatibility
 
