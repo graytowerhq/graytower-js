@@ -96,9 +96,13 @@ interface Example {
   body: Record<string, unknown>;
 }
 
+/** Endpoints in the spec that the SDK doesn't call yet. `identify()` comes in its own release. */
+const NOT_YET_IN_SDK = new Set(["/api/v1/identify"]);
+
 function documentedExamples(): Example[] {
   const examples: Example[] = [];
   for (const [path, item] of Object.entries<Record<string, unknown>>(spec.paths)) {
+    if (NOT_YET_IN_SDK.has(path)) continue;
     const responses = (item.post as { responses: Record<string, Record<string, unknown>> })
       .responses;
     for (const [status, response] of Object.entries<Record<string, unknown>>(responses)) {
@@ -128,7 +132,9 @@ describe("every documented response is read correctly", () => {
   const examples = documentedExamples();
 
   it("covers every endpoint and error code", () => {
-    expect(new Set(examples.map((e) => e.path))).toEqual(new Set(Object.keys(spec.paths)));
+    expect(new Set(examples.map((e) => e.path))).toEqual(
+      new Set(Object.keys(spec.paths).filter((path) => !NOT_YET_IN_SDK.has(path))),
+    );
     const codes = new Set(examples.filter((e) => e.status >= 400).map((e) => e.name));
     expect([...codes].sort()).toEqual(Object.keys(RETRY_RULES).sort());
   });
