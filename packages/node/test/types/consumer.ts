@@ -133,3 +133,35 @@ const source: VisitorIdSource = webRequest;
 void source;
 // @ts-expect-error not a request, cookie store, or header
 getVisitorId(42);
+
+// @graytower/node/stripe: the result spreads into the Stripe SDK's metadata params.
+import {
+  type CheckoutMetadata,
+  checkoutMetadata,
+  USER_METADATA_KEY,
+  VISITOR_METADATA_KEY,
+} from "@graytower/node/stripe";
+
+type StripeMetadataParam = { [name: string]: string | number | null };
+declare const stripeSessionParams: { metadata?: StripeMetadataParam; mode: "payment" };
+const metadata: CheckoutMetadata = checkoutMetadata({
+  visitorId: getVisitorId(webRequest),
+  userId: "user_42",
+});
+const sessionParams: typeof stripeSessionParams = {
+  mode: "payment",
+  metadata: { order: "1", ...metadata },
+};
+void sessionParams;
+const customerMetadata: StripeMetadataParam = checkoutMetadata({ userId: "user_42" });
+void customerMetadata;
+const keys: ["graytower_visitor_id", "graytower_user_id"] = [
+  VISITOR_METADATA_KEY,
+  USER_METADATA_KEY,
+];
+void keys;
+// @ts-expect-error userId is a string, not a number
+checkoutMetadata({ userId: 42 });
+// Passed directly, without a spread, as Stripe's `metadata?: MetadataParam | ""`.
+declare const createSession: (params: { metadata?: StripeMetadataParam | "" }) => void;
+createSession({ metadata: checkoutMetadata({ userId: "user_42" }) });

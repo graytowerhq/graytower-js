@@ -4,7 +4,12 @@ import { defineConfig } from "tsup";
 const { version } = JSON.parse(readFileSync("./package.json", "utf8")) as { version: string };
 
 export default defineConfig({
-  entry: { index: "src/index.ts", edge: "src/edge.ts", visitor: "src/visitor.ts" },
+  entry: {
+    index: "src/index.ts",
+    edge: "src/edge.ts",
+    visitor: "src/visitor.ts",
+    stripe: "src/stripe.ts",
+  },
   format: ["esm", "cjs"],
   dts: true,
   clean: true,

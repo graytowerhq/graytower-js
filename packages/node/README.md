@@ -98,6 +98,35 @@ await graytower.payments.attribute({
 
 It's always sent directly, never queued, and rejects when the attribution wasn't recorded. Without a Stripe attribution key it rejects with `AuthError`; events keep working.
 
+### Stripe metadata
+
+When your server creates the Stripe object, you can put the IDs on it instead, and Graytower reads them when the payment arrives through Stripe Connect. No API call and no key needed:
+
+```ts
+import { checkoutMetadata } from "@graytower/node/stripe";
+import { getVisitorId } from "@graytower/node/visitor";
+
+const metadata = checkoutMetadata({ visitorId: getVisitorId(request), userId: user.id });
+// { graytower_visitor_id: "…", graytower_user_id: "…" }
+
+const session = await stripe.checkout.sessions.create({
+  // …your line items, mode, and URLs
+  metadata,
+  payment_intent_data: { metadata }, // one-time payments (mode: "payment")
+});
+```
+
+Graytower reads these keys from the Checkout Session, the PaymentIntent, and the Customer. It doesn't read Subscription metadata, so for subscriptions set the user ID on the Customer too, and renewals are credited to the same person:
+
+```ts
+await stripe.customers.create({
+  email: user.email,
+  metadata: checkoutMetadata({ userId: user.id }),
+});
+```
+
+`checkoutMetadata()` leaves out an ID that's missing or that Graytower would refuse (a visitor ID that isn't a `_gt_id` value; an empty user ID, or one over 256 characters), so a bad value never reaches Stripe. It never throws. Use an ID from your own database as `userId`, never an email.
+
 ## Serverless and Edge
 
 A serverless function is frozen as soon as it responds, so a background timer may never fire. On AWS Lambda, Vercel, Netlify, Google Cloud Functions and Cloud Run, Azure Functions, Deno Deploy, Vercel Edge, and Cloudflare Workers, the SDK sends events right away instead of waiting to batch them.
