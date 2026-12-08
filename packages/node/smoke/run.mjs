@@ -45,13 +45,15 @@ const runtimes = {
           contents: `
             import * as sdk from "./edge.js";
             import * as visitor from "./visitor.js";
+            import * as stripe from "./stripe.js";
             import { runScenario } from "./scenario.mjs";
-            import { checkVisitor } from "./check-visitor.mjs";
+            import { checkStripe, checkVisitor } from "./helpers.mjs";
             export default {
               async fetch(request, env, ctx) {
                 if (new URL(request.url).pathname === "/scenario") {
                   try {
                     checkVisitor(visitor);
+                    checkStripe(stripe);
                     return Response.json({ ids: await runScenario(sdk, env.BASE_URL) });
                   } catch (error) {
                     return Response.json({ error: String(error && error.stack || error) });
@@ -86,8 +88,13 @@ const runtimes = {
         },
         {
           type: "ESModule",
-          path: "check-visitor.mjs",
-          contents: readFileSync(join(here, "visitor.mjs"), "utf8"),
+          path: "stripe.js",
+          contents: readFileSync(join(dist, "stripe.js"), "utf8"),
+        },
+        {
+          type: "ESModule",
+          path: "helpers.mjs",
+          contents: readFileSync(join(here, "helpers.mjs"), "utf8"),
         },
       ],
       bindings: { BASE_URL: api.url },
@@ -118,10 +125,15 @@ const runtimes = {
         (function (module, exports) {
           ${readFileSync(join(dist, "visitor.cjs"), "utf8")}
         })(visitorModule, visitorModule.exports);
+        const stripeModule = { exports: {} };
+        (function (module, exports) {
+          ${readFileSync(join(dist, "stripe.cjs"), "utf8")}
+        })(stripeModule, stripeModule.exports);
         ${readFileSync(join(here, "scenario.mjs"), "utf8").replace("export async function", "async function")}
-        ${readFileSync(join(here, "visitor.mjs"), "utf8").replace("export function", "function")}
+        ${readFileSync(join(here, "helpers.mjs"), "utf8").replaceAll("export function", "function")}
         globalThis.__run = (url) => {
           checkVisitor(visitorModule.exports);
+          checkStripe(stripeModule.exports);
           return runScenario(globalThis.__sdk, url);
         };
       `,

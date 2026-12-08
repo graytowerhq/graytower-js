@@ -55,6 +55,7 @@ try {
                 ? {
                     "@graytower/node": [root],
                     "@graytower/node/visitor": [join(root, "dist/visitor.d.cts")],
+                    "@graytower/node/stripe": [join(root, "dist/stripe.d.cts")],
                   }
                 : undefined,
           },

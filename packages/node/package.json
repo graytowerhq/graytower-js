@@ -76,12 +76,25 @@
         "default": "./dist/visitor.cjs"
       }
     },
+    "./stripe": {
+      "import": {
+        "types": "./dist/stripe.d.ts",
+        "default": "./dist/stripe.js"
+      },
+      "require": {
+        "types": "./dist/stripe.d.cts",
+        "default": "./dist/stripe.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
     "*": {
       "visitor": [
         "./dist/visitor.d.cts"
+      ],
+      "stripe": [
+        "./dist/stripe.d.cts"
       ]
     }
   },
@@ -136,6 +149,13 @@
     {
       "name": "Visitor helpers, @graytower/node/visitor (minified + gzipped)",
       "path": "dist/visitor.js",
+      "import": "*",
+      "limit": "1 KB",
+      "gzip": true
+    },
+    {
+      "name": "Stripe helpers, @graytower/node/stripe (minified + gzipped)",
+      "path": "dist/stripe.js",
       "import": "*",
       "limit": "1 KB",
       "gzip": true
