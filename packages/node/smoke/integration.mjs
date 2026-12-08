@@ -1,13 +1,22 @@
-// Runs against a real Graytower deployment with a dedicated CI website:
-//   GRAYTOWER_CI_BASE_URL=https://… GRAYTOWER_SERVER_EVENT_KEY=gts_… node smoke/integration.mjs
+// Runs against a real Graytower deployment with a dedicated CI website, using a test-mode
+// Custom events key, so nothing reaches the website's reports or event allowance:
+//   GRAYTOWER_CI_BASE_URL=https://graytower.app GRAYTOWER_SERVER_EVENT_KEY=gtt_… node smoke/integration.mjs
 //
 // There's no read API yet, so storage is checked through deduplication: sending an eventId
-// again must come back `duplicate`, which the API only says for an event it stored.
+// again must come back `duplicate`, which the API only says for an event it stored. Test-mode
+// deduplication covers the website's last 100 test requests, far more than one run sends.
 import { createEventId, Graytower } from "../dist/index.js";
 
 const baseUrl = process.env.GRAYTOWER_CI_BASE_URL;
-if (!baseUrl || !process.env.GRAYTOWER_SERVER_EVENT_KEY) {
-  console.error("Set GRAYTOWER_CI_BASE_URL and GRAYTOWER_SERVER_EVENT_KEY.");
+const key = process.env.GRAYTOWER_SERVER_EVENT_KEY;
+if (!baseUrl || !key) {
+  console.error("Set GRAYTOWER_CI_BASE_URL and GRAYTOWER_SERVER_EVENT_KEY (a gtt_ test key).");
+  process.exit(1);
+}
+if (!key.startsWith("gtt_")) {
+  console.error(
+    "GRAYTOWER_SERVER_EVENT_KEY must be a test key (gtt_…), so CI never writes live data.",
+  );
   process.exit(1);
 }
 
@@ -40,4 +49,6 @@ for (const eventId of queued) {
 
 await graytower.shutdown();
 assert(errors.length === 0, `onError: ${errors.join("; ")}`);
-console.log(`ok: 4 events stored on ${new URL(baseUrl).host}, and retries came back duplicate`);
+console.log(
+  `ok: 4 test events stored on ${new URL(baseUrl).host}, and retries came back duplicate`,
+);

@@ -43,6 +43,24 @@ When the API changes, the order is:
 2. A pull request here copies the live document to `openapi/v1.json`, runs `pnpm --filter @graytower/node generate`, and fixes what breaks. Nothing else goes in it.
 3. SDK features that use the new API follow in their own pull requests.
 
+## The integration test
+
+The **Integration (live API)** job runs `packages/node/smoke/integration.mjs` against graytower.app, on a website kept for CI. It runs after each merge to `main`, nightly, and on pull requests from this repository (not from forks, which get no secrets). Like the live contract check, it isn't part of `required`.
+
+It needs two settings in **Settings → Secrets and variables → Actions**:
+
+| Name                     | Kind     | Value                                                  |
+| ------------------------ | -------- | ------------------------------------------------------ |
+| `GRAYTOWER_CI_BASE_URL`  | Variable | `https://graytower.app`                                |
+| `GRAYTOWER_CI_EVENT_KEY` | Secret   | A **test** (`gtt_…`) Custom events key for the CI site |
+
+The job is skipped while the variable is missing, and the script refuses a live (`gts_`) key so CI never writes real data. To run it locally, build the package and set the same values:
+
+```sh
+pnpm --filter @graytower/node build
+GRAYTOWER_CI_BASE_URL=https://graytower.app GRAYTOWER_SERVER_EVENT_KEY=gtt_… node packages/node/smoke/integration.mjs
+```
+
 ## Releases
 
 Releases go through [changesets](https://github.com/changesets/changesets) and npm's [staged publishing](https://docs.npmjs.com/staged-publishing):
