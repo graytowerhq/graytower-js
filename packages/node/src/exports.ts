@@ -4,6 +4,9 @@ export type {
   EventMap,
   EventOptions,
   FlushOptions,
+  IdentifyInput,
+  IdentifyOptions,
+  IdentifyResult,
   PaymentAttributionInput,
   SendResult,
   ShutdownOptions,
@@ -26,7 +29,7 @@ export {
   StaleEventError,
   ValidationError,
 } from "./core/errors.js";
-export type { AttributionData, EventStatus } from "./core/outcome.js";
+export type { AttributionData, EventStatus, IdentifyConflictCode } from "./core/outcome.js";
 export type { FetchLike } from "./core/transport.js";
 export { createEventId } from "./core/uuid.js";
 export type { EventParams } from "./core/validate.js";

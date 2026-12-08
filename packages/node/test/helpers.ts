@@ -49,7 +49,7 @@ export function apiError(
   );
 }
 
-/** The API's success answers: every event accepted, every attribution recorded. */
+/** The API's success answers: every event and identify call accepted, every attribution recorded. */
 export const acceptAll: Handler = (request) => {
   if (request.path.endsWith("/api/v1/events/batch")) {
     const ops = (request.body as { operations: { eventId: string }[] }).operations;
@@ -58,6 +58,10 @@ export const acceptAll: Handler = (request) => {
     });
   }
   if (request.path.endsWith("/api/v1/events")) {
+    const op = request.body as { eventId: string };
+    return json(202, { data: { eventId: op.eventId, status: "accepted" } });
+  }
+  if (request.path.endsWith("/api/v1/identify")) {
     const op = request.body as { eventId: string };
     return json(202, { data: { eventId: op.eventId, status: "accepted" } });
   }

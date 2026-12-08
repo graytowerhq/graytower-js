@@ -20,12 +20,31 @@ export interface EventOperation {
   params?: Record<string, string>;
 }
 
-export interface BuiltEvent {
-  op: EventOperation;
+/** An identify call as the API receives it. */
+export interface IdentifyOperation {
+  kind: "identify";
+  eventId: string;
+  anonymousId: string;
+  userId?: string;
+  email?: string;
+  occurredAt?: string;
+}
+
+/** An operation ready to send: an event or an identify call. */
+export interface BuiltOperation<Op extends EventOperation | IdentifyOperation = EventOperation> {
+  op: Op;
   /** The operation serialized as JSON, as it goes into a request. */
   json: string;
   /** UTF-8 bytes of `json`. */
   bytes: number;
+}
+
+export type BuiltEvent = BuiltOperation<EventOperation>;
+export type BuiltIdentify = BuiltOperation<IdentifyOperation>;
+
+/** A short name for logs: the event name, or `identify`. */
+export function operationLabel(op: EventOperation | IdentifyOperation): string {
+  return "kind" in op ? op.kind : op.type;
 }
 
 export interface PaymentAttributionRequest {
@@ -92,26 +111,8 @@ export function buildEvent(
   checkString(details, "type", name, LIMITS.eventNameMaxLength);
   checkString(details, "anonymousId", options.anonymousId, 36, PATTERNS.anonymousId);
 
-  let eventId = options.eventId;
-  if (eventId === undefined) {
-    eventId = createEventId(nowMs);
-  } else if (!isEventId(eventId)) {
-    details.push({ path: "eventId", issue: "not_uuid_v7" });
-  }
-
-  let occurredAt: string | undefined;
-  const rawOccurredAt = options.occurredAt;
-  if (rawOccurredAt instanceof Date) {
-    if (Number.isNaN(rawOccurredAt.getTime())) {
-      details.push({ path: "occurredAt", issue: "invalid_date" });
-    } else {
-      occurredAt = rawOccurredAt.toISOString();
-    }
-  } else if (typeof rawOccurredAt === "string") {
-    occurredAt = rawOccurredAt;
-  } else if (rawOccurredAt !== undefined) {
-    details.push({ path: "occurredAt", issue: "not_string" });
-  }
+  const eventId = readEventId(details, options.eventId, nowMs);
+  const occurredAt = readOccurredAt(details, options.occurredAt);
 
   let params: Record<string, string> | undefined;
   const rawParams = options.params;
@@ -164,18 +165,97 @@ export function buildEvent(
   if (occurredAt !== undefined) op.occurredAt = occurredAt;
   if (params !== undefined) op.params = params;
 
+  const built = serialize(op, "event");
+  return built.ok ? { ok: true, event: built.operation } : built;
+}
+
+/**
+ * Builds the API operation for one identify call: a visitor ID, and a user ID, an email, or
+ * both. Like `buildEvent`, it checks structure only; the server decides whether a user ID
+ * looks like an email.
+ */
+export function buildIdentify(
+  input: unknown,
+  nowMs: number,
+): { ok: true; operation: BuiltIdentify } | { ok: false; error: ValidationError } {
+  const details: ErrorDetail[] = [];
+  const options = isRecord(input) ? input : {};
+  if (!isRecord(input)) details.push({ path: "input", issue: "required" });
+
+  checkString(details, "anonymousId", options.anonymousId, 36, PATTERNS.anonymousId);
+  const eventId = readEventId(details, options.eventId, nowMs);
+  const occurredAt = readOccurredAt(details, options.occurredAt);
+
+  let userId: string | undefined;
+  let email: string | undefined;
+  const hasUser = options.userId !== undefined;
+  const hasEmail = options.email !== undefined;
+  if (!hasUser && !hasEmail) details.push({ path: "userId", issue: "user_or_email_required" });
+  if (hasUser) {
+    const value = typeof options.userId === "string" ? options.userId.trim() : options.userId;
+    if (checkString(details, "userId", value, LIMITS.userIdMaxLength)) userId = value;
+  }
+  if (hasEmail) {
+    const value = typeof options.email === "string" ? options.email.trim() : options.email;
+    if (checkString(details, "email", value, LIMITS.emailMaxLength)) email = value;
+  }
+
+  if (details.length > 0) {
+    return {
+      ok: false,
+      error: new ValidationError(`Invalid identify: ${describe(details)}.`, {
+        code: "invalid_payload",
+        details,
+        eventIds: typeof eventId === "string" ? [eventId] : [],
+      }),
+    };
+  }
+
+  const op: IdentifyOperation = {
+    kind: "identify",
+    eventId: eventId as string,
+    anonymousId: options.anonymousId as string,
+  };
+  if (userId !== undefined) op.userId = userId;
+  if (email !== undefined) op.email = email;
+  if (occurredAt !== undefined) op.occurredAt = occurredAt;
+  return serialize(op, "identify");
+}
+
+function readEventId(details: ErrorDetail[], value: unknown, nowMs: number): unknown {
+  if (value === undefined) return createEventId(nowMs);
+  if (!isEventId(value)) details.push({ path: "eventId", issue: "not_uuid_v7" });
+  return value;
+}
+
+function readOccurredAt(details: ErrorDetail[], value: unknown): string | undefined {
+  if (value instanceof Date) {
+    if (!Number.isNaN(value.getTime())) return value.toISOString();
+    details.push({ path: "occurredAt", issue: "invalid_date" });
+  } else if (typeof value === "string") {
+    return value;
+  } else if (value !== undefined) {
+    details.push({ path: "occurredAt", issue: "not_string" });
+  }
+  return undefined;
+}
+
+function serialize<Op extends EventOperation | IdentifyOperation>(
+  op: Op,
+  what: string,
+): { ok: true; operation: BuiltOperation<Op> } | { ok: false; error: ValidationError } {
   const json = JSON.stringify(op);
   const bytes = utf8Bytes(json);
   if (bytes > LIMITS.operationBytes) {
     return {
       ok: false,
       error: new ValidationError(
-        `The event is ${bytes} bytes; the limit is ${LIMITS.operationBytes} bytes.`,
+        `The ${what} is ${bytes} bytes; the limit is ${LIMITS.operationBytes} bytes.`,
         { code: "payload_too_large", details: [{ issue: "too_large" }], eventIds: [op.eventId] },
       ),
     };
   }
-  return { ok: true, event: { op, json, bytes } };
+  return { ok: true, operation: { op, json, bytes } };
 }
 
 /** Checks a payment attribution request: exactly one Stripe ID, and a visitor ID, a user ID, or both. */

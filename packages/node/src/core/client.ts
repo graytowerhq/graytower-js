@@ -11,10 +11,12 @@ import { AuthError, GraytowerError, NetworkError, ValidationError } from "./erro
 import {
   type AttributionData,
   type EventStatus,
+  type IdentifyConflictCode,
   interpret,
   type Outcome,
   parseAttribution,
   parseBatch,
+  parseIdentify,
   parseSingle,
 } from "./outcome.js";
 import {
@@ -27,10 +29,14 @@ import {
 } from "./transport.js";
 import { createEventId } from "./uuid.js";
 import {
-  type BuiltEvent,
+  type BuiltOperation,
   buildEvent,
+  buildIdentify,
   buildPaymentAttribution,
+  type EventOperation,
   type EventParams,
+  type IdentifyOperation,
+  operationLabel,
 } from "./validate.js";
 
 declare const __SDK_VERSION__: string;
@@ -41,6 +47,7 @@ export const SDK_VERSION: string = __SDK_VERSION__;
 const PATHS = {
   event: "/api/v1/events",
   batch: "/api/v1/events/batch",
+  identify: "/api/v1/identify",
   attribution: "/api/v1/payments/attribution",
 } as const;
 
@@ -100,15 +107,52 @@ export type AttributionResult =
   | ({ status: "attributed"; requestId: string | undefined } & AttributionData)
   | { status: "disabled" };
 
+export interface IdentifyInput {
+  /** The visitor's `_gt_id` cookie value (see `getVisitorId()`). Identify isn't available on cookieless websites. */
+  anonymousId: string;
+  /** Your own stable, opaque user ID, at most 256 characters: a database key, never an email. Send this, `email`, or both. */
+  userId?: string | undefined;
+  /** The user's email, as a second identity claim. Send this, `userId`, or both. */
+  email?: string | undefined;
+  /** A UUIDv7. Generated when left out. Pass your own (see `createEventId()`) to dedupe retries of your own job. */
+  eventId?: string | undefined;
+  /** When the user was identified. Default: the time inside the `eventId`. Within the last 24 hours. */
+  occurredAt?: Date | string | undefined;
+}
+
+/** Options for `identify()`. */
+export interface IdentifyOptions {
+  /** Send it now and resolve with the API's answer, instead of queueing it with `track()` events. */
+  send?: boolean | undefined;
+}
+
+/** The answer to `identify(input, { send: true })`. */
+export type IdentifyResult =
+  | {
+      /** `duplicate` is a success too: Graytower already had this `eventId`. `disabled`: the client is a no-op. */
+      status: EventStatus | "disabled";
+      eventId: string;
+      requestId: string | undefined;
+    }
+  | {
+      /** Refused for good, and not an error: don't retry. See `IdentifyConflictCode`. */
+      status: "conflict";
+      code: IdentifyConflictCode;
+      eventId: string;
+      requestId: string | undefined;
+    };
+
 export interface ClientStats {
-  /** Events waiting in the queue, including a batch being sent. */
+  /** Events and identify calls waiting in the queue, including a batch being sent. */
   queued: number;
-  /** Queued events the API accepted (or already had). */
+  /** Queued events and identify calls the API accepted (or already had), conflicts included. */
   deliveredEvents: number;
-  /** Queued events the API rejected as invalid. */
+  /** Queued events and identify calls the API rejected as invalid. */
   rejectedEvents: number;
-  /** Queued events dropped without delivery: queue full, retry budget spent, quota, or shutdown. */
+  /** Queued events and identify calls dropped without delivery: queue full, retry budget spent, quota, or shutdown. */
   droppedEvents: number;
+  /** Queued identify calls the API answered with `conflict`: delivered, but the visitor wasn't linked. */
+  identifyConflicts: number;
 }
 
 export interface FlushOptions {
@@ -122,7 +166,7 @@ export interface ShutdownOptions {
 }
 
 interface QueueItem {
-  event: BuiltEvent;
+  event: BuiltOperation<EventOperation | IdentifyOperation>;
   enqueuedAt: number;
 }
 
@@ -177,6 +221,7 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
   #delivered = 0;
   #rejected = 0;
   #dropped = 0;
+  #conflicts = 0;
   #warned = new Set<string>();
   #lastLogged = new Map<string, number>();
 
@@ -248,7 +293,7 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
         this.#report(built.error);
         return;
       }
-      this.#log(`queued ${built.event.op.type} ${built.event.op.eventId}`);
+      this.#log(`queued ${operationLabel(built.event.op)} ${built.event.op.eventId}`);
       this.#enqueue({ event: built.event, enqueuedAt: this.#clock.now() });
     } catch (cause) {
       this.#report(
@@ -306,6 +351,107 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
   }
 
   /**
+   * Links a visitor (`anonymousId`, the `_gt_id` cookie) to your user, after sign-up or sign-in.
+   *
+   * By default it's queued with `track()` events and sent in the same ordered batch, so it
+   * never arrives after the events queued behind it. It returns at once and never throws:
+   * problems go to `onError`, and conflicts are counted in `stats().identifyConflicts`.
+   *
+   * With `{ send: true }` it's sent now and resolves with the API's answer, including a
+   * `conflict` and its code. It rejects with a `GraytowerError` subclass when the call wasn't
+   * stored, like `send()`.
+   */
+  identify(
+    input: IdentifyInput,
+    options: IdentifyOptions & { send: true },
+  ): Promise<IdentifyResult>;
+  identify(input: IdentifyInput, options?: IdentifyOptions & { send?: false | undefined }): void;
+  identify(input: IdentifyInput, options?: IdentifyOptions): Promise<IdentifyResult> | undefined;
+  identify(input: IdentifyInput, options?: IdentifyOptions): Promise<IdentifyResult> | undefined {
+    let direct = false;
+    try {
+      direct = options?.send === true;
+    } catch {
+      // A throwing getter on options: queue it.
+    }
+    if (direct) return this.#sendIdentify(input);
+    this.#queueIdentify(input);
+    return undefined;
+  }
+
+  #queueIdentify(input: IdentifyInput): void {
+    try {
+      if (this.#closed) {
+        this.#warnOnce(
+          "identify-after-shutdown",
+          "[graytower] identify() after shutdown() is ignored.",
+        );
+        return;
+      }
+      if (!this.#eventsActive()) return;
+      const built = buildIdentify(input, this.#clock.now());
+      if (!built.ok) {
+        this.#report(built.error);
+        return;
+      }
+      this.#log(`queued identify ${built.operation.op.eventId}`);
+      this.#enqueue({ event: built.operation, enqueuedAt: this.#clock.now() });
+    } catch (cause) {
+      this.#report(
+        new ValidationError("identify() couldn't read its arguments.", {
+          code: "invalid_payload",
+          cause,
+        }),
+      );
+    }
+  }
+
+  async #sendIdentify(input: IdentifyInput): Promise<IdentifyResult> {
+    this.#throwIfClosed();
+    const config = this.#config;
+    if (config.disabled || config.eventsKey.kind === "missing") {
+      let eventId: unknown;
+      try {
+        eventId = (input as { eventId?: unknown } | undefined)?.eventId;
+      } catch {
+        eventId = undefined;
+      }
+      return {
+        status: "disabled",
+        eventId: typeof eventId === "string" ? eventId : createEventId(this.#clock.now()),
+        requestId: undefined,
+      };
+    }
+    if (config.configError) throw config.configError;
+    if (config.eventsKey.kind === "invalid") throw config.eventsKey.error;
+
+    let built: ReturnType<typeof buildIdentify>;
+    try {
+      built = buildIdentify(input, this.#clock.now());
+    } catch (cause) {
+      throw new ValidationError("identify() couldn't read its arguments.", {
+        code: "invalid_payload",
+        cause,
+      });
+    }
+    if (!built.ok) throw built.error;
+    const { op, json } = built.operation;
+    const outcome = await this.#direct(
+      PATHS.identify,
+      config.eventsKey.key,
+      json,
+      [op.eventId],
+      202,
+      parseIdentify(op.eventId),
+    );
+    const answer = outcome.data;
+    this.#log(
+      `identified ${op.eventId}: ${answer.status}${answer.status === "conflict" ? ` (${answer.code})` : ""} (${outcome.requestId ?? "-"})`,
+    );
+    return { ...answer, eventId: op.eventId, requestId: outcome.requestId };
+  }
+
+  /**
    * Sends everything queued, and resolves when the queue is empty or `timeoutMs` has passed.
    * Events that couldn't be sent yet stay queued and keep being retried.
    * In serverless functions, call it (or register it with `waitUntil`) before returning.
@@ -348,6 +494,7 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
       deliveredEvents: this.#delivered,
       rejectedEvents: this.#rejected,
       droppedEvents: this.#dropped,
+      identifyConflicts: this.#conflicts,
     };
   }
 
@@ -485,12 +632,16 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
       case "ok": {
         const results = outcome.data ?? [];
         let accepted = 0;
-        results.forEach((result) => {
+        results.forEach((result, index) => {
           if (result.status === "rejected") {
             this.#rejected++;
             this.#report(result.error);
-          } else {
-            accepted++;
+            return;
+          }
+          accepted++;
+          if (result.status === "conflict") {
+            this.#conflicts++;
+            this.#warnConflict(result.code, batch[index]?.event.op.eventId);
           }
         });
         this.#delivered += accepted;
@@ -730,6 +881,19 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
     const ids = error.eventIds.length > 0 ? ` (${error.eventIds.length} events)` : "";
     const requestId = error.requestId ? ` Request-Id: ${error.requestId}` : "";
     this.#logger.error(`[graytower] ${error.code}: ${error.message}${ids}${requestId}`);
+  }
+
+  /** A conflict isn't an error, so it never reaches `onError`; it's logged once per code every 5 minutes. */
+  #warnConflict(code: string, eventId: string | undefined): void {
+    this.#log(`identify ${eventId ?? "-"}: conflict (${code})`);
+    const key = `conflict:${code}`;
+    const now = this.#clock.now();
+    const last = this.#lastLogged.get(key);
+    if (last !== undefined && now - last < ERROR_LOG_INTERVAL_MS) return;
+    this.#lastLogged.set(key, now);
+    this.#logger.warn(
+      `[graytower] identify conflict (${code}): the visitor wasn't linked. Use identify(input, { send: true }) to read the answer.`,
+    );
   }
 
   #warnOnce(key: string, message: string): void {

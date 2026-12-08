@@ -84,6 +84,37 @@ await graytower.send("account_created", { anonymousId, eventId });
 
 `duplicate` is a success: Graytower already had that event. Events are deduplicated per website for 24 hours, by `eventId`.
 
+## Identify
+
+`identify()` links the visitor to your own user after sign-up or sign-in, so their journey, their events, and their Stripe payments come together as one person. It follows the same rules as identify in the browser, and uses the same Custom events key as `track()`.
+
+```ts
+graytower.identify({
+  anonymousId: getVisitorId(request),
+  userId: user.id, // your database ID: stable and opaque, never an email
+  email: user.email, // optional, a second identity claim
+});
+graytower.track("account_created", { anonymousId: getVisitorId(request) });
+```
+
+Send `userId`, `email`, or both. `userId` is the same `graytower_user_id` that [`checkoutMetadata()`](#stripe-metadata) writes to Stripe, so identify and payments line up. A `userId` that looks like an email is rejected (`looks_like_email`). There are no traits in 1.0.
+
+By default `identify()` is queued like `track()`: it returns at once, never throws, and goes in the same ordered batch, so it never arrives after the events queued behind it. To get the answer, send it now, for example in a sign-up handler that calls `send()` next:
+
+```ts
+const result = await graytower.identify({ anonymousId, userId: user.id }, { send: true });
+if (result.status === "conflict") {
+  // result.code: "crossed_identities" | "account_switch_requires_reset"
+}
+```
+
+A `conflict` is the API refusing the link for good. It isn't an error, so it's never retried and never goes to `onError`:
+
+- **`account_switch_requires_reset`:** this visitor is already linked to another user, for example on a shared computer. The first user keeps the visitor; the browser has to reset its visitor ID before the next user signs in.
+- **`crossed_identities`:** the `userId` and the `email` already belong to two different people.
+
+Queued conflicts are counted in `stats().identifyConflicts` and logged as a warning at most once every 5 minutes per code. Identify isn't available on websites with cookieless tracking: they have no visitor ID to link, and the API answers `identity_mode_limited`.
+
 ## Payment attribution
 
 `payments.attribute()` tells Graytower who made a Stripe payment, so its revenue is credited to the right source. Stripe stays the source of truth for amounts and refunds: this only records who paid. It needs a separate **Stripe attribution** key, set as `GRAYTOWER_STRIPE_ATTRIBUTION_KEY` (or passed as `paymentsApiKey`).
@@ -232,7 +263,7 @@ The constructor never throws, even for a wrong key or invalid options: that woul
 
 ## Errors
 
-`send()` and `payments.attribute()` reject with one of these classes. `track()` never throws; the same errors go to `onError`. Branch on `error.code` (stable), never on `error.message`.
+`send()`, `identify(input, { send: true })`, and `payments.attribute()` reject with one of these classes. `track()` and a queued `identify()` never throw; the same errors go to `onError`. Branch on `error.code` (stable), never on `error.message`.
 
 | Class             | Codes                                                             | What to do                                                          |
 | ----------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -286,7 +317,7 @@ graytower.track("account_created", { anonymousId }); // error: params are requir
 - **Usage limits.** On `quota_exceeded`, sending pauses until the limit resets. Events that can't wait that long are dropped and reported.
 - **One request at a time,** in the order events were tracked. Batches respect the API's limits of 100 events and 256 KB.
 - **The queue lives in memory.** A crash or a killed process loses what's queued. For events that must never be lost, call `send()` from a job queue that retries (Inngest, BullMQ, a database outbox), with an `eventId` stored with the job.
-- **`stats()`** returns `queued`, `deliveredEvents`, `rejectedEvents`, and `droppedEvents` for your monitoring.
+- **`stats()`** returns `queued`, `deliveredEvents`, `rejectedEvents`, `droppedEvents`, and `identifyConflicts` for your monitoring. Queued identify calls count with the events.
 - **`shutdown({ timeoutMs })`** (5 seconds by default) sends what's queued at once, cutting any backoff wait short, keeps retrying while a retry fits in `timeoutMs`, and reports what's left. Call it on `SIGTERM`: Node's `beforeExit` doesn't fire on signals or `process.exit()`.
 
 ## Troubleshooting
