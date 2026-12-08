@@ -79,3 +79,57 @@ async function direct(): Promise<void> {
   void stats.droppedEvents;
 }
 void direct;
+
+// @graytower/node/visitor, with the request types of common frameworks. The framework types are
+// copied in their published shapes (not installed), so this stays free of framework packages.
+import { getVisitorId, type VisitorIdSource } from "@graytower/node/visitor";
+
+declare const webRequest: Request;
+const fromRequest: string | undefined = getVisitorId(webRequest);
+void fromRequest;
+getVisitorId(webRequest.headers);
+getVisitorId("_gt_id=3f2c8a1e-5b7d-4c9e-8f1a-2b3c4d5e6f70");
+getVisitorId(undefined);
+
+// Next.js: cookies() (ReadonlyRequestCookies) and NextRequest.
+type RequestCookie = { name: string; value: string };
+declare const nextCookies: {
+  get(...args: [name: string] | [RequestCookie]): RequestCookie | undefined;
+  getAll(): RequestCookie[];
+  has(name: string): boolean;
+};
+declare const nextRequest: Request & { cookies: typeof nextCookies };
+getVisitorId(nextCookies);
+getVisitorId(nextRequest);
+
+// Express (with or without cookie-parser) and Fastify: Node's IncomingHttpHeaders.
+type IncomingHttpHeaders = {
+  cookie?: string | undefined;
+  "set-cookie"?: string[] | undefined;
+  [header: string]: string | string[] | undefined;
+};
+// biome-ignore lint/suspicious/noExplicitAny: @types/express declares req.cookies as any.
+declare const expressReq: { headers: IncomingHttpHeaders; cookies: any; method: string };
+declare const fastifyRequest: { headers: IncomingHttpHeaders; raw: unknown; id: string };
+getVisitorId(expressReq);
+getVisitorId(fastifyRequest);
+
+// Hono: the context's req is a HonoRequest.
+declare const honoContext: {
+  req: {
+    raw: Request;
+    header(name: string): string | undefined;
+    header(): Record<string, string>;
+  };
+  json(value: unknown): Response;
+};
+getVisitorId(honoContext);
+
+// SvelteKit: cookies.get() returns the string.
+declare const svelteCookies: { get(name: string, opts?: object): string | undefined };
+getVisitorId(svelteCookies);
+
+const source: VisitorIdSource = webRequest;
+void source;
+// @ts-expect-error not a request, cookie store, or header
+getVisitorId(42);

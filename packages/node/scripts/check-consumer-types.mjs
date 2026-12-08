@@ -50,7 +50,13 @@ try {
             types: [],
             // NodeNext and Bundler find "@graytower/node" through the package's own "exports"
             // (self-reference). Node10 predates "exports", so it's pointed at the package.
-            paths: mode.moduleResolution === "Node10" ? { "@graytower/node": [root] } : undefined,
+            paths:
+              mode.moduleResolution === "Node10"
+                ? {
+                    "@graytower/node": [root],
+                    "@graytower/node/visitor": [join(root, "dist/visitor.d.cts")],
+                  }
+                : undefined,
           },
           files: [consumer],
         }),

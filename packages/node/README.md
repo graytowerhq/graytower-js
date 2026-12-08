@@ -16,12 +16,13 @@ Create a **Custom events** server key in **Website → Settings → Developer �
 
 ```ts
 import { Graytower } from "@graytower/node";
+import { getVisitorId } from "@graytower/node/visitor";
 
 const graytower = new Graytower(); // reads GRAYTOWER_SERVER_EVENT_KEY
 
 // In your signup handler:
 graytower.track("account_created", {
-  anonymousId: request.cookies.get("_gt_id")?.value, // the visitor's Graytower ID
+  anonymousId: getVisitorId(request), // the visitor's Graytower ID, from the _gt_id cookie
   params: { plan: "pro" },
 });
 ```
@@ -40,7 +41,22 @@ In serverless functions and on Edge runtimes, see [Serverless and Edge](#serverl
 
 `anonymousId` is the value of the `_gt_id` cookie that the Graytower tracker sets in the browser. Read it from the request that triggered the action. Don't invent one: a new UUID creates a new, separate visitor, and the event won't join the journey.
 
-On a website with cookieless tracking, Graytower keeps no visitor profiles. `anonymousId` is still required, but each event is stored on its own.
+`getVisitorId()` reads it for you, from whatever your framework hands you:
+
+```ts
+import { getVisitorId } from "@graytower/node/visitor";
+
+getVisitorId(request); // a Web Request: Next.js route handlers, NextRequest, Remix, SvelteKit, Workers
+getVisitorId(await cookies()); // Next.js cookies() in server actions and components
+getVisitorId(req); // Express (with or without cookie-parser)
+getVisitorId(c); // Hono
+getVisitorId(request); // Fastify
+getVisitorId(req.headers.cookie); // a raw Cookie header
+```
+
+It returns `undefined` when the cookie is missing or isn't a valid visitor ID, never a made-up ID, and it never throws. It has no dependencies and works on every runtime the SDK supports.
+
+On a website with cookieless tracking, Graytower keeps no visitor profiles and sets no cookie, so `getVisitorId()` returns `undefined`. `anonymousId` is still required, but each event is stored on its own.
 
 ## `track()` or `send()`
 
@@ -75,7 +91,7 @@ await graytower.send("account_created", { anonymousId, eventId });
 ```ts
 await graytower.payments.attribute({
   paymentIntentId: intent.id, // or checkoutSessionId: session.id, once it has completed
-  visitorId, // the _gt_id cookie
+  visitorId: getVisitorId(request), // the _gt_id cookie
   userId: user.id, // optional: your own immutable user ID
 });
 ```
