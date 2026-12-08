@@ -1,5 +1,7 @@
 // Fails when the API's live OpenAPI document differs from the committed openapi/v1.json, so a
-// contract change on graytower.app reaches the SDK's tests and generated constants.
+// contract change on graytower.app reaches the SDK's tests and generated constants. CI runs it
+// nightly and after merges to main (the live-contract job), outside the required check, and
+// opens an issue when they differ.
 //
 // To update: copy the live document to openapi/v1.json, run `pnpm generate`, and fix what breaks.
 import { readFileSync } from "node:fs";

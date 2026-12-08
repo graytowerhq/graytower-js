@@ -31,6 +31,18 @@ pnpm changeset
 
 Changes to tests, CI, or docs in this repository need no changeset.
 
+## The API contract
+
+`openapi/v1.json` is the SDK's copy of the [live API contract](https://graytower.app/api/v1/openapi.json). The constants in `packages/node/src/generated/contract.ts` and the contract tests come from it, and the `required` check fails when they disagree with it.
+
+The comparison with the live API isn't part of `required`, so an API release never blocks unrelated pull requests. The **Contract (live API)** job runs nightly, after each merge to `main`, and from **Actions → CI → Run workflow**. When the documents differ it opens an issue titled "openapi/v1.json differs from the live API", and closes it once they match again.
+
+When the API changes, the order is:
+
+1. The API change is released on graytower.app.
+2. A pull request here copies the live document to `openapi/v1.json`, runs `pnpm --filter @graytower/node generate`, and fixes what breaks. Nothing else goes in it.
+3. SDK features that use the new API follow in their own pull requests.
+
 ## Releases
 
 Releases go through [changesets](https://github.com/changesets/changesets) and npm's [staged publishing](https://docs.npmjs.com/staged-publishing):
