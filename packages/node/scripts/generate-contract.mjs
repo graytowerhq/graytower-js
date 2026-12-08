@@ -15,6 +15,7 @@ const spec = JSON.parse(readFileSync(specPath, "utf8"));
 const schemas = spec.components.schemas;
 const event = schemas.EventOperation.properties;
 const payment = schemas.PaymentAttributionRequest.properties;
+const identify = schemas.IdentifyOperation.properties;
 
 function required(value, what) {
   if (value === undefined || value === null) throw new Error(`OpenAPI spec is missing ${what}`);
@@ -52,6 +53,7 @@ const contract = {
     paramValueMaxLength: required(event.params.additionalProperties.maxLength, "params values"),
     stripeIdMaxLength: required(payment.paymentIntentId.maxLength, "paymentIntentId.maxLength"),
     userIdMaxLength: required(payment.userId.maxLength, "userId.maxLength"),
+    emailMaxLength: required(identify.email.maxLength, "IdentifyOperation.email.maxLength"),
   },
   patterns: {
     eventId: required(event.eventId.pattern, "eventId.pattern"),

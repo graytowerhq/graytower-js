@@ -28,6 +28,7 @@ function validator(name: string) {
 const validEvent = validator("EventOperation");
 const validBatch = validator("BatchRequest");
 const validAttribution = validator("PaymentAttributionRequest");
+const validIdentify = validator("IdentifyOperation");
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -77,6 +78,36 @@ describe("every request the SDK builds matches the spec", () => {
     for (const request of api.requests) expect(validBatch(request.body)).toEqual([]);
   });
 
+  const identifyInputs = [
+    { anonymousId: ANON, userId: "user_42" },
+    { anonymousId: ANON, email: "ada@example.com" },
+    { anonymousId: ANON, userId: " u ", email: "ada@example.com", occurredAt: new Date() },
+    {
+      anonymousId: ANON,
+      userId: "u",
+      eventId: createEventId(),
+      occurredAt: "2026-12-06T10:00:00Z",
+    },
+  ];
+
+  it("identify calls", async () => {
+    const { client, api } = setup();
+    for (const input of identifyInputs) await client.identify(input, { send: true });
+    expect(api.requests).toHaveLength(identifyInputs.length);
+    for (const request of api.requests) expect(validIdentify(request.body)).toEqual([]);
+  });
+
+  it("batches that mix events and identify calls", async () => {
+    const { client, api } = setup({ flushAt: 1000 });
+    for (let i = 0; i < 20; i++) {
+      client.track("plan_upgraded", eventInputs[i % eventInputs.length] as never);
+      client.identify(identifyInputs[i % identifyInputs.length] as never);
+    }
+    await client.flush();
+    expect(api.requests).toHaveLength(1);
+    expect(validBatch(api.requests[0]?.body)).toEqual([]);
+  });
+
   it("payment attributions", async () => {
     const { client, api } = setup();
     const inputs = [
@@ -96,13 +127,9 @@ interface Example {
   body: Record<string, unknown>;
 }
 
-/** Endpoints in the spec that the SDK doesn't call yet. `identify()` comes in its own release. */
-const NOT_YET_IN_SDK = new Set(["/api/v1/identify"]);
-
 function documentedExamples(): Example[] {
   const examples: Example[] = [];
   for (const [path, item] of Object.entries<Record<string, unknown>>(spec.paths)) {
-    if (NOT_YET_IN_SDK.has(path)) continue;
     const responses = (item.post as { responses: Record<string, Record<string, unknown>> })
       .responses;
     for (const [status, response] of Object.entries<Record<string, unknown>>(responses)) {
@@ -132,9 +159,7 @@ describe("every documented response is read correctly", () => {
   const examples = documentedExamples();
 
   it("covers every endpoint and error code", () => {
-    expect(new Set(examples.map((e) => e.path))).toEqual(
-      new Set(Object.keys(spec.paths).filter((path) => !NOT_YET_IN_SDK.has(path))),
-    );
+    expect(new Set(examples.map((e) => e.path))).toEqual(new Set(Object.keys(spec.paths)));
     const codes = new Set(examples.filter((e) => e.status >= 400).map((e) => e.name));
     expect([...codes].sort()).toEqual(Object.keys(RETRY_RULES).sort());
   });
@@ -173,14 +198,17 @@ describe("every documented response is read correctly", () => {
         return;
       }
 
+      const eventId =
+        (example.body.data as { eventId?: string } | undefined)?.eventId ?? createEventId();
       const call =
         example.path === "/api/v1/events"
-          ? client.send("account_created", {
-              anonymousId: ANON,
-              eventId:
-                (example.body.data as { eventId?: string } | undefined)?.eventId ?? createEventId(),
-            })
-          : client.payments.attribute({ paymentIntentId: "pi_3QxYzAbCdEfGhIjK", visitorId: ANON });
+          ? client.send("account_created", { anonymousId: ANON, eventId })
+          : example.path === "/api/v1/identify"
+            ? client.identify({ anonymousId: ANON, userId: "user_42", eventId }, { send: true })
+            : client.payments.attribute({
+                paymentIntentId: "pi_3QxYzAbCdEfGhIjK",
+                visitorId: ANON,
+              });
       const settled = call.then(
         (value) => ({ value }),
         (reason: GraytowerError) => ({ reason }),
@@ -191,7 +219,7 @@ describe("every documented response is read correctly", () => {
       if (example.status < 300) {
         expect("value" in outcome).toBe(true);
         expect((outcome as { value: { status: string } }).value.status).toMatch(
-          /accepted|attributed/,
+          /accepted|attributed|conflict/,
         );
       } else {
         expect("reason" in outcome).toBe(true);

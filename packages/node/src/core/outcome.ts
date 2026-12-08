@@ -22,9 +22,23 @@ export type Outcome<T> =
 
 export type EventStatus = "accepted" | "duplicate";
 
-export type BatchItemResult =
+/**
+ * Why an identify call was refused for good. `crossed_identities`: the userId and email already
+ * belong to two different people. `account_switch_requires_reset`: the visitor is already
+ * linked to another user; the browser must reset its visitor ID before a new user is linked.
+ * Other codes may be added later.
+ */
+export type IdentifyConflictCode =
+  | "crossed_identities"
+  | "account_switch_requires_reset"
+  | (string & {});
+
+/** The answer to one identify call. A conflict is permanent, but it isn't an error. */
+export type IdentifyStatus =
   | { status: EventStatus }
-  | { status: "rejected"; error: GraytowerError };
+  | { status: "conflict"; code: IdentifyConflictCode };
+
+export type BatchItemResult = IdentifyStatus | { status: "rejected"; error: GraytowerError };
 
 /** Used when `quota_exceeded` arrives with no wait at all, which the API doesn't do today. */
 const DEFAULT_QUOTA_WAIT_MS = 60_000;
@@ -141,6 +155,18 @@ export function parseSingle(eventId: string) {
   };
 }
 
+/** Reads `{ data: { eventId, status, code? } }` from an identify response. */
+export function parseIdentify(eventId: string) {
+  return (json: unknown): IdentifyStatus | undefined => {
+    if (!isRecord(json) || !isRecord(json.data)) return undefined;
+    const { status, code } = json.data;
+    if (json.data.eventId !== eventId) return undefined;
+    if (status === "accepted" || status === "duplicate") return { status };
+    if (status === "conflict" && typeof code === "string") return { status, code };
+    return undefined;
+  };
+}
+
 /** Reads `{ data: { results } }`: one result per operation, in request order. */
 export function parseBatch(eventIds: string[]) {
   return (json: unknown, requestId: string | undefined): BatchItemResult[] | undefined => {
@@ -159,6 +185,8 @@ export function parseBatch(eventIds: string[]) {
       }
       if (item.status === "accepted" || item.status === "duplicate") {
         parsed.push({ status: item.status });
+      } else if (item.status === "conflict" && typeof item.code === "string") {
+        parsed.push({ status: "conflict", code: item.code });
       } else if (item.status === "rejected" && isRecord(item.error)) {
         const code = typeof item.error.code === "string" ? item.error.code : "invalid_payload";
         const details = readDetails(item.error.details);

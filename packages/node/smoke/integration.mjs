@@ -38,17 +38,40 @@ assert(direct.status === "accepted", `send() returned ${direct.status}`);
 const again = await graytower.send("sdk_ci_direct", { anonymousId, eventId: direct.eventId });
 assert(again.status === "duplicate", `resending returned ${again.status}, not duplicate`);
 
+// Identify: the same visitor and user on every run, so it's idempotent and never conflicts.
+const userId = "sdk_ci_user";
+const identified = await graytower.identify({ anonymousId, userId }, { send: true });
+assert(identified.status === "accepted", `identify() returned ${JSON.stringify(identified)}`);
+const identifiedAgain = await graytower.identify(
+  { anonymousId, userId, eventId: identified.eventId },
+  { send: true },
+);
+assert(identifiedAgain.status === "duplicate", `re-identifying returned ${identifiedAgain.status}`);
+
+// Events and an identify call queued together go in one ordered batch.
 const queued = Array.from({ length: 3 }, () => createEventId());
-for (const eventId of queued) graytower.track("sdk_ci_queued", { anonymousId, eventId });
+const queuedIdentify = createEventId();
+graytower.track("sdk_ci_queued", { anonymousId, eventId: queued[0] });
+graytower.identify({ anonymousId, userId, eventId: queuedIdentify });
+for (const eventId of queued.slice(1)) graytower.track("sdk_ci_queued", { anonymousId, eventId });
 await graytower.flush({ timeoutMs: 15_000 });
-assert(graytower.stats().deliveredEvents === 3, `queued: ${JSON.stringify(graytower.stats())}`);
+const stats = graytower.stats();
+assert(
+  stats.deliveredEvents === 4 && stats.identifyConflicts === 0,
+  `queued: ${JSON.stringify(stats)}`,
+);
 for (const eventId of queued) {
   const result = await graytower.send("sdk_ci_queued", { anonymousId, eventId });
   assert(result.status === "duplicate", `queued event ${eventId} wasn't stored`);
 }
+const queuedAgain = await graytower.identify(
+  { anonymousId, userId, eventId: queuedIdentify },
+  { send: true },
+);
+assert(queuedAgain.status === "duplicate", "the queued identify wasn't stored");
 
 await graytower.shutdown();
 assert(errors.length === 0, `onError: ${errors.join("; ")}`);
 console.log(
-  `ok: 4 test events stored on ${new URL(baseUrl).host}, and retries came back duplicate`,
+  `ok: 4 test events and 2 identify calls stored on ${new URL(baseUrl).host}, and retries came back duplicate`,
 );

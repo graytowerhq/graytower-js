@@ -6,6 +6,8 @@ import {
   Graytower,
   GraytowerError,
   type GraytowerOptions,
+  type IdentifyConflictCode,
+  type IdentifyResult,
   QuotaError,
   RateLimitError,
   type SendResult,
@@ -77,6 +79,29 @@ async function direct(): Promise<void> {
   }
   const stats = typed.stats();
   void stats.droppedEvents;
+  const conflicts: number = stats.identifyConflicts;
+  void conflicts;
+
+  // Queued identify returns nothing; { send: true } resolves with the answer.
+  typed.identify({ anonymousId, userId: "user_42" });
+  // @ts-expect-error a queued identify returns no promise
+  typed.identify({ anonymousId, userId: "user_42" }).then(() => {});
+  typed.identify({ anonymousId, email: "ada@example.com" }, { send: false });
+  const identified: IdentifyResult = await typed.identify(
+    { anonymousId, userId: "user_42", email: "ada@example.com", occurredAt: new Date() },
+    { send: true },
+  );
+  if (identified.status === "conflict") {
+    const code: IdentifyConflictCode = identified.code;
+    const known: boolean = code === "account_switch_requires_reset";
+    void known;
+  }
+  // @ts-expect-error anonymousId is required
+  typed.identify({ userId: "user_42" });
+  // @ts-expect-error userId is a string
+  typed.identify({ anonymousId, userId: 42 });
+  // @ts-expect-error no traits in 1.0
+  typed.identify({ anonymousId, userId: "u", traits: { plan: "pro" } });
 }
 void direct;
 

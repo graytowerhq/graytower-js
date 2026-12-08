@@ -13,7 +13,8 @@ export const LIMITS = {
   "paramKeyMaxLength": 64,
   "paramValueMaxLength": 255,
   "stripeIdMaxLength": 255,
-  "userIdMaxLength": 256
+  "userIdMaxLength": 256,
+  "emailMaxLength": 320
 } as const;
 
 export const PATTERNS = {
