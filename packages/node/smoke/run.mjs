@@ -44,11 +44,14 @@ const runtimes = {
           path: "worker.mjs",
           contents: `
             import * as sdk from "./edge.js";
+            import * as visitor from "./visitor.js";
             import { runScenario } from "./scenario.mjs";
+            import { checkVisitor } from "./check-visitor.mjs";
             export default {
               async fetch(request, env, ctx) {
                 if (new URL(request.url).pathname === "/scenario") {
                   try {
+                    checkVisitor(visitor);
                     return Response.json({ ids: await runScenario(sdk, env.BASE_URL) });
                   } catch (error) {
                     return Response.json({ error: String(error && error.stack || error) });
@@ -76,6 +79,16 @@ const runtimes = {
           path: "scenario.mjs",
           contents: readFileSync(join(here, "scenario.mjs"), "utf8"),
         },
+        {
+          type: "ESModule",
+          path: "visitor.js",
+          contents: readFileSync(join(dist, "visitor.js"), "utf8"),
+        },
+        {
+          type: "ESModule",
+          path: "check-visitor.mjs",
+          contents: readFileSync(join(here, "visitor.mjs"), "utf8"),
+        },
       ],
       bindings: { BASE_URL: api.url },
     });
@@ -101,8 +114,16 @@ const runtimes = {
           ${readFileSync(join(dist, "edge.cjs"), "utf8")}
         })(module, module.exports);
         globalThis.__sdk = module.exports;
+        const visitorModule = { exports: {} };
+        (function (module, exports) {
+          ${readFileSync(join(dist, "visitor.cjs"), "utf8")}
+        })(visitorModule, visitorModule.exports);
         ${readFileSync(join(here, "scenario.mjs"), "utf8").replace("export async function", "async function")}
-        globalThis.__run = (url) => runScenario(globalThis.__sdk, url);
+        ${readFileSync(join(here, "visitor.mjs"), "utf8").replace("export function", "function")}
+        globalThis.__run = (url) => {
+          checkVisitor(visitorModule.exports);
+          return runScenario(globalThis.__sdk, url);
+        };
       `,
     });
     return runtime.evaluate(`__run(${JSON.stringify(api.url)})`);
