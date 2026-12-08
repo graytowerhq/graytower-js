@@ -5,7 +5,8 @@ on:
   push:
     branches: [main]
   schedule:
-    # Nightly, so a change to the live API contract shows up even without a pull request.
+    # Nightly: compares openapi/v1.json with the live API (the live-contract job), and
+    # re-runs the rest against current runners and dependencies.
     - cron: "17 6 * * *"
   workflow_dispatch:
 
@@ -117,8 +118,10 @@ jobs:
       - run: pnpm build
       - run: node smoke/run.mjs ${{ matrix.runtime }}
 
+  # Checks the SDK against its own copy of the API contract, openapi/v1.json. The contract
+  # tests in `test` validate requests and responses against the same file.
   contract:
-    name: Contract (live OpenAPI)
+    name: Contract (openapi/v1.json)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
@@ -133,8 +136,76 @@ jobs:
           node-version: 24
       - name: Generated constants match openapi/v1.json
         run: node scripts/generate-contract.mjs --check
+
+  # Compares openapi/v1.json with the live API. Advisory, not part of `required`: an API
+  # release would otherwise fail every open pull request until the spec is synced. Runs
+  # nightly, on demand, and after each merge to main. When they differ it opens an issue
+  # (or comments on the open one); once they match again it closes it.
+  live-contract:
+    name: Contract (live API)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
       - name: openapi/v1.json matches the live API
-        run: node scripts/check-live-contract.mjs
+        id: live
+        continue-on-error: true
+        shell: bash
+        run: node packages/node/scripts/check-live-contract.mjs 2>&1 | tee "$RUNNER_TEMP/live-contract.txt"
+      - name: Open or update the drift issue
+        if: steps.live.outcome == 'failure'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="openapi/v1.json differs from the live API"
+          body="$RUNNER_TEMP/issue-body.md"
+          {
+            echo "The nightly contract check found a difference ([run]($RUN_URL)):"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/live-contract.txt"
+            echo '```'
+            echo
+            echo 'To fix: copy https://graytower.app/api/v1/openapi.json to `openapi/v1.json`, run `pnpm --filter @graytower/node generate`, and update the SDK and its tests in one pull request. This issue closes itself once they match.'
+          } > "$body"
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file "$body"
+          else
+            gh issue create --title "$title" --body-file "$body"
+          fi
+      - name: Close the drift issue
+        if: steps.live.outcome == 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title="openapi/v1.json differs from the live API"
+          gh issue list --state open --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[].number" |
+            while read -r number; do
+              [ -n "$number" ] || continue
+              gh issue close "$number" --comment "openapi/v1.json matches the live API again."
+            done
+      - name: Fail when the contract differs
+        if: steps.live.outcome == 'failure'
+        run: |
+          echo "::error::openapi/v1.json differs from the live API. See the issue opened by this run."
+          exit 1
 
   # Against a real Graytower deployment, with a dedicated CI website. Skipped until the
   # repository variable GRAYTOWER_CI_BASE_URL and the secret GRAYTOWER_CI_EVENT_KEY exist.
@@ -168,7 +239,8 @@ jobs:
           GRAYTOWER_SERVER_EVENT_KEY: ${{ secrets.GRAYTOWER_CI_EVENT_KEY }}
 
   # The one check the main ruleset requires. Add every new job to `needs`,
-  # so the ruleset never has to change when the matrix grows.
+  # so the ruleset never has to change when the matrix grows. Jobs that depend on
+  # something outside this repository (live-contract, integration) stay out of it.
   required:
     name: required
     if: always()
