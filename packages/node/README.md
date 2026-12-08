@@ -269,7 +269,7 @@ graytower.track("account_created", { anonymousId }); // error: params are requir
 - Set `debug: true` to log every request with its `Request-Id`. Quote the `Request-Id` (also on `error.requestId`) when you contact support.
 - `forbidden` means the key is real but has the other purpose: events need a Custom events key, payments a Stripe attribution key.
 - `stale_event` with `issue: "in_future"` or `"too_old"` means the clock of the machine that created the `eventId` is off. Compare `details[0].serverTime` with `details[0].eventTime`, and turn on time sync.
-- Test-mode keys (`gtt_…`) are accepted by the SDK, but Graytower doesn't issue them yet: the API answers them with `403` until test mode ships.
+- A test key (`gtt_…`) is validated like a live key but writes nothing. `payments.attribute()` then resolves with `test: true`, and with `paymentIntentId: null` when you passed a `checkoutSessionId`.
 
 ## Compatibility
 

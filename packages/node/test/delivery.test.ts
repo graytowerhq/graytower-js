@@ -582,6 +582,22 @@ describe("payments.attribute()", () => {
     });
   });
 
+  it("resolves a test key's answer: test: true, and no PaymentIntent for a Checkout Session", async () => {
+    const { client, api } = setup();
+    api.handler = () =>
+      json(200, { data: { paymentIntentId: null, updated: false, ingested: false, test: true } });
+    const result = await client.payments.attribute({ checkoutSessionId: "cs_1", visitorId: ANON });
+    expect(result).toEqual({
+      status: "attributed",
+      paymentIntentId: null,
+      updated: false,
+      ingested: false,
+      test: true,
+      requestId: "req_test",
+    });
+    expect(api.requests).toHaveLength(1);
+  });
+
   it.each([
     "identity_mode_limited",
     "stripe_not_connected",

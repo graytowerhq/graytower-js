@@ -183,21 +183,29 @@ export function parseBatch(eventIds: string[]) {
 }
 
 export interface AttributionData {
-  paymentIntentId: string;
+  /** The attributed PaymentIntent. `null` only for a test key (`gtt_`) request that named a `checkoutSessionId`: test mode doesn't ask Stripe for it. */
+  paymentIntentId: string | null;
+  /** Whether this request wrote the IDs to Stripe. Always `false` for a test key. */
   updated: boolean;
+  /** Whether the payment has succeeded and is recorded in Graytower with this attribution. */
   ingested: boolean;
+  /** `true` for a test key (`gtt_`): the request was valid, and nothing was written to Stripe or Graytower. */
+  test?: true;
 }
 
-/** Reads `{ data: { paymentIntentId, updated, ingested } }`. */
+/** Reads `{ data: { paymentIntentId, updated, ingested, test? } }`. */
 export function parseAttribution(json: unknown): AttributionData | undefined {
   if (!isRecord(json) || !isRecord(json.data)) return undefined;
-  const { paymentIntentId, updated, ingested } = json.data;
+  const { paymentIntentId, updated, ingested, test } = json.data;
   if (
-    typeof paymentIntentId !== "string" ||
+    (typeof paymentIntentId !== "string" && paymentIntentId !== null) ||
     typeof updated !== "boolean" ||
-    typeof ingested !== "boolean"
+    typeof ingested !== "boolean" ||
+    (test !== undefined && test !== true)
   ) {
     return undefined;
   }
-  return { paymentIntentId, updated, ingested };
+  return test === true
+    ? { paymentIntentId, updated, ingested, test }
+    : { paymentIntentId, updated, ingested };
 }
