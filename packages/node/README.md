@@ -79,6 +79,38 @@ The Graytower script on the destination adopts the visitor ID and removes `_gt_v
 - Without a valid visitor ID (no cookie yet, or a cookieless website), or for a URL that isn't an absolute `http(s)` URL, it returns the URL unchanged. It never throws.
 - `_gt_vid` is analytics context, not a credential: anyone with the link joins that visitor, so don't put it in links you share publicly or send by email.
 
+## Next.js
+
+In route handlers, server actions, and server components, import the helpers from `@graytower/node/next`. They read the visitor from `cookies()`, so there's no `anonymousId` to pass, and they send what they queue through `after()`, so it's delivered before the function stops.
+
+```ts
+"use server";
+import { signup, track } from "@graytower/node/next";
+
+export async function createAccount(form: FormData) {
+  const user = await db.users.create(form);
+  await signup({ userId: user.id, email: user.email });
+  await track("plan_selected", { params: { plan: "pro" } });
+}
+```
+
+`track()`, `identify()`, and `signup()` return once the call is queued and never throw. `send()` (and `{ send: true }` on `identify()` and `signup()`) sends now and resolves with the API's answer. `visitorId()` and `crossDomainUrl(url)` read the same cookie. They need Next.js 15.1 or newer.
+
+- **One client per process**, created on first use from `GRAYTOWER_SERVER_EVENT_KEY`. `getGraytower()` returns it.
+- **Other options or typed events:** bind the helpers to your own client once, in a module, and import them from there:
+
+  ```ts
+  // lib/graytower.ts
+  import { Graytower } from "@graytower/node";
+  import { createGraytowerNext } from "@graytower/node/next";
+
+  export const graytower = createGraytowerNext(new Graytower<Events>({ debug: true }));
+  // elsewhere: await graytower.track("plan_selected", { params: { plan: "pro" } });
+  ```
+
+- **Outside a request** (scripts, cron jobs, `instrumentation.ts`), there's no cookie and no `after()`. Use a client from `@graytower/node` there, with a `userId`, and `await graytower.flush()` before exiting.
+- Calling a helper reads `cookies()`, so the page or route renders on each request, as with any use of `cookies()`.
+
 ## Express, Hono, and Fastify
 
 The middleware gives each request a Graytower helper with the visitor ID already read from the cookie: `track()`, `send()`, `identify()`, `signup()`, and `crossDomainUrl()`, with `anonymousId` filled in. Pass your own client; each import adds about 1.3 KB.
@@ -442,8 +474,9 @@ Every runtime above runs in CI on each change.
 | `@graytower/node/express`            | 1.3 KB               |
 | `@graytower/node/hono`               | 1.3 KB               |
 | `@graytower/node/fastify`            | 1.3 KB               |
+| `@graytower/node/next`               | 1.6 KB               |
 
-No runtime dependencies. Each entry has a size budget that CI enforces: 10 KB for the client, 1 KB for the visitor and Stripe helpers, 2 KB for the framework middleware.
+No runtime dependencies. Each entry has a size budget that CI enforces: 10 KB for the client, 1 KB for the visitor and Stripe helpers, 2 KB for the framework helpers.
 
 Loading the package takes about 5 ms and `new Graytower()` about 1 ms (Node 24, median of 25 cold processes, ESM and CommonJS alike). The constructor sends nothing and opens no connection; the first request goes out with the first event. To measure it on your own machine, run `pnpm cold-start` in `packages/node` of the [repository](https://github.com/graytowerhq/graytower-js).
 
