@@ -23,7 +23,8 @@
     "express",
     "hono",
     "fastify",
-    "middleware"
+    "middleware",
+    "nextjs"
   ],
   "type": "module",
   "sideEffects": false,
@@ -120,6 +121,16 @@
         "default": "./dist/fastify.cjs"
       }
     },
+    "./next": {
+      "import": {
+        "types": "./dist/next.d.ts",
+        "default": "./dist/next.js"
+      },
+      "require": {
+        "types": "./dist/next.d.cts",
+        "default": "./dist/next.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -138,6 +149,9 @@
       ],
       "fastify": [
         "./dist/fastify.d.cts"
+      ],
+      "next": [
+        "./dist/next.d.cts"
       ]
     }
   },
@@ -160,13 +174,17 @@
   },
   "peerDependencies": {
     "fastify": ">=4",
-    "hono": ">=4"
+    "hono": ">=4",
+    "next": ">=15.1"
   },
   "peerDependenciesMeta": {
     "fastify": {
       "optional": true
     },
     "hono": {
+      "optional": true
+    },
+    "next": {
       "optional": true
     }
   },
@@ -183,7 +201,10 @@
     "fastify": "5.12.8",
     "hono": "5.0.0",
     "miniflare": "4.20260730.0",
+    "next": "16.5.1",
     "publint": "0.3.25",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "size-limit": "14.3.0",
     "tsup": "8.5.1",
     "typescript": "5.9.3",
@@ -240,6 +261,17 @@
       "import": "*",
       "limit": "2 KB",
       "gzip": true
+    },
+    {
+      "name": "Next.js helpers, @graytower/node/next (minified + gzipped)",
+      "path": "dist/next.js",
+      "import": "*",
+      "limit": "2 KB",
+      "gzip": true,
+      "ignore": [
+        "@graytower/node",
+        "next"
+      ]
     }
   ]
 }

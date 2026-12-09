@@ -64,3 +64,33 @@ fastifyApp.post("/signup", async (request) => {
   request.graytower.track("anything", { params: { plan: "pro" } });
   return { visitorId: request.graytower.visitorId ?? null };
 });
+
+// Next.js: the shared helpers, and helpers bound to a typed client.
+import {
+  createGraytowerNext,
+  getGraytower,
+  identify as nextIdentify,
+  signup as nextSignup,
+  track as nextTrack,
+  visitorId as nextVisitorId,
+} from "@graytower/node/next";
+
+async function serverAction() {
+  await nextTrack("anything", { params: { plan: "pro" } });
+  await nextIdentify({ userId: "user_42" });
+  const answer: IdentifyResult = await nextSignup({ userId: "user_42" }, { send: true });
+  const visitor: string | undefined = await nextVisitorId();
+  getGraytower().track("anything", { userId: "user_42" });
+  void [answer, visitor];
+
+  const typedNext = createGraytowerNext(new Graytower<AppEvents>());
+  await typedNext.track("plan_upgraded", { params: { plan: "pro" } });
+  await typedNext.track("logged_in");
+  // @ts-expect-error plan_upgraded needs its params
+  await typedNext.track("plan_upgraded");
+  // @ts-expect-error not an event of AppEvents
+  await typedNext.track("unknown_event");
+  const lazy = createGraytowerNext(() => new Graytower<AppEvents>({ debug: true }));
+  await lazy.send("logged_in");
+}
+void serverAction;
