@@ -1,5 +1,24 @@
 # @graytower/node
 
+## 1.1.0
+
+### Minor Changes
+
+- d534e31: Cross-domain links built on the server.
+  - New `crossDomainUrl(url, { visitorId })` in `@graytower/node/visitor`: adds `_gt_vid` to a link or redirect to another root domain of the same website, as the browser script does for clicked links, so the visitor stays the same person there. The visit there starts a new session.
+  - It keeps the other query parameters, their encoding, and the fragment, replaces Graytower parameters already in the URL, and returns the URL unchanged when the visitor ID is missing or invalid (as on cookieless websites) or the URL isn't an absolute `http(s)` URL. It never throws.
+  - New `VISITOR_PARAM` constant (`"_gt_vid"`).
+- de388a9: Express, Hono, and Fastify middleware.
+  - New `@graytower/node/express`, `@graytower/node/hono`, and `@graytower/node/fastify` (about 1.3 KB each). The middleware gives each request a helper (`req.graytower`, `c.get("graytower")`, `request.graytower`) with the visitor ID already read from the `_gt_id` cookie: `track()`, `send()`, `identify()`, `signup()`, and `crossDomainUrl()`, with `anonymousId` filled in.
+  - Pass your `Graytower` client, or a function that creates one for a request (Cloudflare Workers). The function runs only for requests that track something.
+  - The Fastify plugin isn't encapsulated, as with `fastify-plugin`: registered at the root, every route has `request.graytower`. In Hono, `Graytower<Events>` types `c.get("graytower")`.
+  - Nothing is imported from the frameworks at runtime. `hono` and `fastify` are optional peer dependencies, for the typings.
+- 2c78f14: Next.js helpers.
+  - New `@graytower/node/next` (about 1.6 KB): `track()`, `send()`, `identify()`, `signup()`, `visitorId()`, and `crossDomainUrl()` for route handlers, server actions, and server components. They read the visitor from `cookies()` and send what they queue through `after()`, so it's delivered before the function stops. Next.js 15.1 or newer.
+  - One shared client per process, created on first use from `GRAYTOWER_SERVER_EVENT_KEY` (`getGraytower()`). `createGraytowerNext(client)` binds the helpers to your own client, for other options or typed events.
+  - Next's own control flow (dynamic rendering, `redirect()`) passes through; outside a request the helpers don't throw, and the event goes out without a visitor ID.
+  - `next` is an optional peer dependency. The helpers import the client from `@graytower/node`, so the app and the helpers share one copy.
+
 ## 1.0.0
 
 ### Major Changes
