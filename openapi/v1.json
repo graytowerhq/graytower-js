@@ -3,7 +3,7 @@
   "info": {
     "title": "Graytower API",
     "version": "1.0.0",
-    "description": "Send server-side events and link Stripe payments to visitors.\n\nAuthenticate with a server key from Developer settings: `Authorization: Bearer gts_…`. Each key has one purpose (custom events or payment attribution); using it on the other endpoint returns `403 forbidden`.\n\n## Test mode\n\nA test key (`gtt_…`) goes through the same validation, dedupe, and responses as a live key, but nothing reaches your reports, visitor data, or allowance: the website keeps its last 100 test requests, shown in Developer settings. Test and live eventIds are deduplicated separately; test dedupe covers those stored 100. Test keys have a lower rate limit. On payment attribution, a test key validates the request and writes nothing to Stripe; the result has `test: true`.\n\n## Identity rules\n\n`POST /api/v1/identify` (or `kind: \"identify\"` in a batch) links a visitor to your user with exactly the same rules as identify in the browser:\n\n- **Idempotent.** Identifying the same visitor as the same user again changes nothing and returns `accepted`; resending the same eventId returns `duplicate`.\n- **One person per userId.** A userId belongs to the first visitor it was identified on. Identifying it from another browser or device (or after a server identify) joins that visitor to the same person, so the journeys combine.\n- **The first user on a visitor wins.** A visitor already linked to one user can't be linked to another (a shared computer, an account switch): that returns `conflict` with `account_switch_requires_reset`, and attribution stays with the first user. The browser must reset its visitor ID before the next user signs in.\n- **A userId never moves to another person.** Identifying it on a visitor that belongs to someone else returns the same conflict.\n- **Crossed claims.** A userId and an email that already belong to two different people return `conflict` with `crossed_identities`.\n- A conflict is permanent and isn't an error: don't retry it. A retry of the same eventId returns the same conflict.\n- **userId** must be a stable, opaque ID from your own database, never an email or anything that can change; a value that looks like an email is rejected (`looks_like_email`). It's the same `graytower_user_id` the Stripe matcher reads. No traits in 1.0.\n- Identify isn't available on cookieless websites (`identity_mode_limited`): they have no visitor ID to link.\n\n## Retries\n\nRetry with the **same eventIds**. Each eventId counts once per website for 24 hours, so a retry can never double count.\n\n| Outcome | Response | What to do |\n| --- | --- | --- |\n| Accepted | `accepted` | Done |\n| Already seen | `duplicate` | Done: this is a success |\n| Permanent problem with one event | `rejected` (batch) or a 4xx | Don't retry; log it once |\n| Temporary problem | `rate_limited`, `unavailable`, or any 5xx | Retry every unconfirmed event, after Retry-After when present |\n| Quota reached | `quota_exceeded` | Retry only after Retry-After |\n| Unknown outcome | Timeout, connection reset, unreadable body | Treat as temporary and retry |\n\nThe retry rule for every error code is in `x-graytower-retry`. Branch on `error.code`, never on `error.message`."
+    "description": "Send server-side events and link Stripe payments to visitors.\n\nAuthenticate with a server key from Developer settings: `Authorization: Bearer gts_…`. Each key has one purpose (custom events or payment attribution); using it on the other endpoint returns `403 forbidden`.\n\n## Test mode\n\nA test key (`gtt_…`) goes through the same validation, dedupe, and responses as a live key, but nothing reaches your reports, visitor data, or allowance: the website keeps its last 100 test requests, shown in Developer settings. Test and live eventIds are deduplicated separately; test dedupe covers those stored 100. Test keys have a lower rate limit. On payment attribution, a test key validates the request and writes nothing to Stripe; the result has `test: true`.\n\n## Identity rules\n\n`POST /api/v1/identify` (or `kind: \"identify\"` in a batch) links a visitor to your user with exactly the same rules as identify in the browser:\n\n- **Idempotent.** Identifying the same visitor as the same user again changes nothing and returns `accepted`; resending the same eventId returns `duplicate`.\n- **One person per userId.** A userId belongs to the first visitor it was identified on. Identifying it from another browser or device (or after a server identify) joins that visitor to the same person, so the journeys combine.\n- **The first user on a visitor wins.** A visitor already linked to one user can't be linked to another (a shared computer, an account switch): that returns `conflict` with `account_switch_requires_reset`, and attribution stays with the first user. The browser must reset its visitor ID before the next user signs in.\n- **A userId never moves to another person.** Identifying it on a visitor that belongs to someone else returns the same conflict.\n- **Crossed claims.** A userId and an email that already belong to two different people return `conflict` with `crossed_identities`.\n- A conflict is permanent and isn't an error: don't retry it. A retry of the same eventId returns the same conflict.\n- **userId** must be a stable, opaque ID from your own database, never an email or anything that can change; a value that looks like an email is rejected (`looks_like_email`). It's the same `graytower_user_id` the Stripe matcher reads. No traits in 1.0.\n- Identify isn't available on cookieless websites (`identity_mode_limited`): they have no visitor ID to link.\n\n## Events with a userId\n\nAn event needs `anonymousId`, `userId`, or both; with neither it's rejected (`anonymous_id_or_user_id_required`).\n\n- **userId only**, for backend actions with no browser cookie in hand (cron jobs, webhooks from other services). The event is stored for that user, never for a visitor: no visitor is created or looked up when it arrives. Once identify links the userId to a visitor (in the browser or on the server), journeys, goals and funnels include the user's events as that person's, the earlier ones too: they're joined when reports are read, so the order of the event and the identify doesn't matter. Until then, the user is listed in Users and goal completions by their userId, labelled \"Identified, no journey\".\n- **Both** stores the event on the visitor and also links the visitor to the userId, exactly as identify does. If the link conflicts, the response is `conflict` with its code: the event is stored, only the link is refused. Don't retry.\n- **Cookieless websites** keep no visitor and no user: `anonymousId` and `userId` are both optional there and ignored.\n\n## Product lifecycle events\n\nThree reserved names describe product actions your own backend knows about first. Each has a fixed schema:\n\n- **`signup`** (SignupEventOperation): a completed sign-up. It's identify, recorded as the person's signup: it needs `anonymousId` and `userId` and/or `email`, and returns identify's results. **A person signs up once.** If you track signup in the browser and on the server, the second one (in either order, at any time later) still links the visitor but isn't counted again. Not available on cookieless websites.\n- **`trial_started`** and **`free_trial`** (TrialEventOperation): a trial began without a card. The two names are synonyms and are reported as `trial_started`. Same identity rules as your own events; `params` accepts only `plan`.\n\nMoney and subscription names (`payment`, `trial_converted`, `subscription_*`) come only from Stripe Connect, so Stripe stays the single source of truth for revenue. Sending one is refused with `stripe_derived_name`: connect Stripe in Website settings instead.\n\n## Retries\n\nRetry with the **same eventIds**. Each eventId counts once per website for 24 hours, so a retry can never double count.\n\n| Outcome | Response | What to do |\n| --- | --- | --- |\n| Accepted | `accepted` | Done |\n| Already seen | `duplicate` | Done: this is a success |\n| Permanent problem with one event | `rejected` (batch) or a 4xx | Don't retry; log it once |\n| Temporary problem | `rate_limited`, `unavailable`, or any 5xx | Retry every unconfirmed event, after Retry-After when present |\n| Quota reached | `quota_exceeded` | Retry only after Retry-After |\n| Unknown outcome | Timeout, connection reset, unreadable body | Treat as temporary and retry |\n\nThe retry rule for every error code is in `x-graytower-retry`. Branch on `error.code`, never on `error.message`."
   },
   "servers": [
     {
@@ -49,7 +49,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EventOperation"
+                "$ref": "#/components/schemas/EventRequest"
               },
               "example": {
                 "type": "account_created",
@@ -64,7 +64,7 @@
         },
         "responses": {
           "202": {
-            "description": "Accepted, or already accepted earlier (duplicate).",
+            "description": "Accepted, or already accepted earlier (duplicate). A signup, or an event with both anonymousId and userId, can also return conflict: the visitor and user couldn't be linked (see Identity rules). An event is still stored.",
             "headers": {
               "Request-Id": {
                 "$ref": "#/components/headers/Request-Id"
@@ -214,6 +214,47 @@
                         "code": "forbidden",
                         "message": "This key can't be used for this endpoint.",
                         "requestId": "req_9mVb2Kx7QwLp3TzA"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`identity_mode_limited` (permanent)",
+            "headers": {
+              "Request-Id": {
+                "$ref": "#/components/headers/Request-Id"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "identity_mode_limited": {
+                    "value": {
+                      "error": {
+                        "code": "identity_mode_limited",
+                        "message": "This website uses cookieless tracking, so it can't link a visitorId. Send a userId instead.",
+                        "requestId": "req_9mVb2Kx7QwLp3TzA",
+                        "details": [
+                          {
+                            "path": "visitorId",
+                            "issue": "cookieless_website"
+                          }
+                        ]
                       }
                     }
                   }
@@ -1542,32 +1583,53 @@
       }
     },
     "schemas": {
+      "EventRequest": {
+        "description": "Your own event, a card-less trial, or a signup.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/EventOperation"
+          },
+          {
+            "$ref": "#/components/schemas/TrialEventOperation"
+          },
+          {
+            "$ref": "#/components/schemas/SignupEventOperation"
+          }
+        ]
+      },
       "EventOperation": {
         "type": "object",
         "properties": {
           "type": {
             "type": "string",
             "pattern": "^[a-z0-9_:-]{1,64}$",
-            "description": "Your event name: lowercase letters, digits, _, : and -. Graytower's built-in event names are reserved.",
+            "description": "Your event name: lowercase letters, digits, _, : and -. Graytower's built-in event names are reserved (reserved_name). signup and the trial names have their own operations (SignupEventOperation, TrialEventOperation). Money and subscription names (payment, trial_converted, subscription_*) come only from Stripe Connect and are refused with stripe_derived_name.",
             "not": {
-              "enum": [
-                "identify",
-                "signup",
-                "reset",
-                "pageview",
-                "event",
-                "checkout_started",
-                "payment",
-                "free_trial",
-                "trial_started",
-                "trial_converted",
-                "subscription_started",
-                "subscription_upgraded",
-                "subscription_downgraded",
-                "subscription_renewed",
-                "subscription_cancel_scheduled",
-                "subscription_reactivated",
-                "subscription_ended"
+              "anyOf": [
+                {
+                  "enum": [
+                    "identify",
+                    "signup",
+                    "reset",
+                    "pageview",
+                    "event",
+                    "checkout_started",
+                    "payment",
+                    "free_trial",
+                    "trial_started",
+                    "trial_converted",
+                    "subscription_started",
+                    "subscription_upgraded",
+                    "subscription_downgraded",
+                    "subscription_renewed",
+                    "subscription_cancel_scheduled",
+                    "subscription_reactivated",
+                    "subscription_ended"
+                  ]
+                },
+                {
+                  "pattern": "^subscription_"
+                }
               ]
             },
             "examples": ["account_created"]
@@ -1582,7 +1644,10 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "The visitor's ID from the browser tracker, so the event joins their journey. On cookieless websites it's ignored."
+            "not": {
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-8"
+            },
+            "description": "The visitor's ID from the browser tracker (the _gt_id cookie), so the event joins their journey. Send it, userId, or both. On cookieless websites it's optional and ignored."
           },
           "occurredAt": {
             "type": "string",
@@ -1608,10 +1673,145 @@
             "type": "string",
             "const": "event",
             "description": "Optional. Omitted means \"event\". In a batch, \"identify\" operations use IdentifyOperation."
+          },
+          "userId": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Your own user ID, for events with no browser cookie in hand (cron jobs, webhooks). The same stable, opaque ID you send to identify; a value that looks like an email is rejected (looks_like_email). Without anonymousId, the event is stored for the user and joined to their journey when reports are read, whichever of the event and identify arrives first. With anonymousId, the event also links the two, exactly as identify does, and may return conflict (the event is still stored). On cookieless websites it's ignored. Leading and trailing spaces are trimmed.",
+            "minLength": 1,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]*$",
+            "not": {
+              "pattern": "^\\s*[^@\\s]+@[^@\\s]+\\.[^@\\s]+\\s*$"
+            }
           }
         },
-        "required": ["type", "eventId", "anonymousId"],
+        "required": ["type", "eventId"],
         "additionalProperties": false
+      },
+      "TrialEventOperation": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "event",
+            "description": "Optional. Omitted means \"event\". In a batch, \"identify\" operations use IdentifyOperation."
+          },
+          "eventId": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
+            "description": "A UUIDv7 you generate once per event and reuse on every retry. Its time must be within the last 24 hours (and at most 5 minutes ahead). Graytower counts each eventId once per website.",
+            "examples": ["0193a3f0-7c4e-7a51-8b2d-4f6e9c1d2a3d"]
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "When the event happened. If omitted, Graytower uses the time inside the UUIDv7 eventId, so every retry stores the same event. ISO 8601 with a timezone, within the last 24 hours and at most 5 minutes ahead."
+          },
+          "type": {
+            "type": "string",
+            "enum": ["trial_started", "free_trial"],
+            "description": "A trial began without a card. free_trial and trial_started are synonyms; both are stored and reported as trial_started. Trials with a card come from Stripe Connect."
+          },
+          "anonymousId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "not": {
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-8"
+            },
+            "description": "The visitor's ID from the browser tracker (the _gt_id cookie), so the event joins their journey. Send it, userId, or both. On cookieless websites it's optional and ignored."
+          },
+          "userId": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Your own user ID, for events with no browser cookie in hand (cron jobs, webhooks). The same stable, opaque ID you send to identify; a value that looks like an email is rejected (looks_like_email). Without anonymousId, the event is stored for the user and joined to their journey when reports are read, whichever of the event and identify arrives first. With anonymousId, the event also links the two, exactly as identify does, and may return conflict (the event is still stored). On cookieless websites it's ignored. Leading and trailing spaces are trimmed.",
+            "minLength": 1,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]*$",
+            "not": {
+              "pattern": "^\\s*[^@\\s]+@[^@\\s]+\\.[^@\\s]+\\s*$"
+            }
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "plan": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "The plan the trial is for, such as \"pro\".",
+                "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+              }
+            },
+            "additionalProperties": false,
+            "description": "Optional. Only plan is accepted."
+          }
+        },
+        "required": ["eventId", "type"],
+        "additionalProperties": false,
+        "description": "A card-less trial began. The same identity rules as EventOperation: anonymousId, userId, or both."
+      },
+      "SignupEventOperation": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "event",
+            "description": "Optional. Omitted means \"event\". In a batch, \"identify\" operations use IdentifyOperation."
+          },
+          "eventId": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
+            "description": "A UUIDv7 you generate once per event and reuse on every retry. Its time must be within the last 24 hours (and at most 5 minutes ahead). Graytower counts each eventId once per website.",
+            "examples": ["0193a3f0-7c4e-7a51-8b2d-4f6e9c1d2a3e"]
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "When the event happened. If omitted, Graytower uses the time inside the UUIDv7 eventId, so every retry stores the same event. ISO 8601 with a timezone, within the last 24 hours and at most 5 minutes ahead."
+          },
+          "type": {
+            "type": "string",
+            "const": "signup",
+            "description": "A completed sign-up. It links the visitor to your user exactly as identify does, and counts as the person's signup. A person signs up once: a later signup for the same person (from the browser or the server, in either order) still links but isn't counted again."
+          },
+          "anonymousId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "not": {
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-8"
+            },
+            "description": "The visitor's ID from the browser tracker (the _gt_id cookie). Required: signup links it, as identify does. Not available on cookieless websites (identity_mode_limited)."
+          },
+          "userId": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "A stable, opaque ID from your own database, such as a primary key or UUID. Never an email, username, or any ID that can change: a value that looks like an email is rejected (looks_like_email). It is the same graytower_user_id the Stripe matcher reads. Leading and trailing spaces are trimmed.",
+            "minLength": 1,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]*$",
+            "not": {
+              "pattern": "^\\s*[^@\\s]+@[^@\\s]+\\.[^@\\s]+\\s*$"
+            }
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "description": "The user's email, as a second identity claim. Stored lowercased."
+          }
+        },
+        "required": ["eventId", "type", "anonymousId"],
+        "additionalProperties": false,
+        "description": "A completed sign-up: identify, recorded as the person's signup. At least one of userId or email. Results are those of identify: accepted, duplicate, or conflict.",
+        "anyOf": [
+          {
+            "required": ["userId"]
+          },
+          {
+            "required": ["email"]
+          }
+        ]
       },
       "BatchRequest": {
         "type": "object",
@@ -1624,6 +1824,12 @@
               "oneOf": [
                 {
                   "$ref": "#/components/schemas/EventOperation"
+                },
+                {
+                  "$ref": "#/components/schemas/TrialEventOperation"
+                },
+                {
+                  "$ref": "#/components/schemas/SignupEventOperation"
                 },
                 {
                   "$ref": "#/components/schemas/IdentifyOperation"
@@ -1653,6 +1859,9 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "not": {
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-8"
+            },
             "description": "The visitor's ID from the browser tracker (the _gt_id cookie). Identify isn't available on cookieless websites."
           },
           "userId": {
@@ -1660,7 +1869,10 @@
             "maxLength": 256,
             "description": "A stable, opaque ID from your own database, such as a primary key or UUID. Never an email, username, or any ID that can change: a value that looks like an email is rejected (looks_like_email). It is the same graytower_user_id the Stripe matcher reads. Leading and trailing spaces are trimmed.",
             "minLength": 1,
-            "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+            "pattern": "^[^\\u0000-\\u001f\\u007f]*$",
+            "not": {
+              "pattern": "^\\s*[^@\\s]+@[^@\\s]+\\.[^@\\s]+\\s*$"
+            }
           },
           "email": {
             "type": "string",
@@ -1745,19 +1957,42 @@
         "type": "object",
         "properties": {
           "data": {
-            "type": "object",
-            "properties": {
-              "eventId": {
-                "type": "string"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "eventId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": ["accepted", "duplicate"],
+                    "description": "duplicate means this eventId was already accepted. It is a success: stop retrying."
+                  }
+                },
+                "required": ["eventId", "status"],
+                "additionalProperties": false
               },
-              "status": {
-                "type": "string",
-                "enum": ["accepted", "duplicate"],
-                "description": "duplicate means this eventId was already accepted. It is a success: stop retrying."
+              {
+                "type": "object",
+                "properties": {
+                  "eventId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "const": "conflict"
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": ["crossed_identities", "account_switch_requires_reset"],
+                    "description": "crossed_identities: the userId and email already belong to two different people. account_switch_requires_reset: this visitor is already linked to another user (a shared computer or account switch); the browser must reset its visitor ID before a new user can be linked. On an event, the event itself is stored; only the link is refused. Don't retry."
+                  }
+                },
+                "required": ["eventId", "status", "code"],
+                "additionalProperties": false
               }
-            },
-            "required": ["eventId", "status"],
-            "additionalProperties": false
+            ]
           }
         },
         "required": ["data"],
@@ -1801,7 +2036,7 @@
                         "code": {
                           "type": "string",
                           "enum": ["crossed_identities", "account_switch_requires_reset"],
-                          "description": "crossed_identities: the userId and email already belong to two different people. account_switch_requires_reset: this visitor is already linked to another user (a shared computer or account switch); the browser must reset its visitor ID before a new user can be linked. Don't retry."
+                          "description": "crossed_identities: the userId and email already belong to two different people. account_switch_requires_reset: this visitor is already linked to another user (a shared computer or account switch); the browser must reset its visitor ID before a new user can be linked. On an event, the event itself is stored; only the link is refused. Don't retry."
                         }
                       },
                       "required": ["eventId", "status", "code"],
@@ -1908,7 +2143,7 @@
                   "code": {
                     "type": "string",
                     "enum": ["crossed_identities", "account_switch_requires_reset"],
-                    "description": "crossed_identities: the userId and email already belong to two different people. account_switch_requires_reset: this visitor is already linked to another user (a shared computer or account switch); the browser must reset its visitor ID before a new user can be linked. Don't retry."
+                    "description": "crossed_identities: the userId and email already belong to two different people. account_switch_requires_reset: this visitor is already linked to another user (a shared computer or account switch); the browser must reset its visitor ID before a new user can be linked. On an event, the event itself is stored; only the link is refused. Don't retry."
                   }
                 },
                 "required": ["eventId", "status", "code"],

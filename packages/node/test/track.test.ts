@@ -26,6 +26,7 @@ describe("track() never throws", () => {
     ["object params", { anonymousId: ANON, params: { nested: { a: "b" } } }],
     ["params that aren't an object", { anonymousId: ANON, params: "plan=pro" }],
     ["no anonymousId", {}],
+    ["a version-8 anonymousId", { anonymousId: "0189c2a4-7b1e-8c3d-8e4f-5a6b7c8d9e0f" }],
     ["no options", undefined],
     ["a throwing getter", throwingGetter],
     ["a bad eventId", { anonymousId: ANON, eventId: "123e4567-e89b-42d3-a456-426614174000" }],
