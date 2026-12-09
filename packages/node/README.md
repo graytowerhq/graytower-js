@@ -56,7 +56,9 @@ getVisitorId(req.headers.cookie); // a raw Cookie header
 
 It returns `undefined` when the cookie is missing or isn't a valid visitor ID, never a made-up ID, and it never throws. It has no dependencies and works on every runtime the SDK supports.
 
-On a website with cookieless tracking, Graytower keeps no visitor profiles and sets no cookie, so `getVisitorId()` returns `undefined`. `anonymousId` is still required, but each event is stored on its own.
+No visitor ID in hand, as in a cron job or a webhook from another service? Send the event with your [`userId`](#events-by-user-id) instead.
+
+On a website with cookieless tracking, Graytower keeps no visitor profiles and sets no cookie, so `getVisitorId()` returns `undefined`. There, `anonymousId` and `userId` are both optional and ignored, and each event is stored on its own.
 
 ## `track()` or `send()`
 
@@ -71,6 +73,7 @@ On a website with cookieless tracking, Graytower keeps no visitor profiles and s
 ```ts
 const result = await graytower.send("account_created", { anonymousId, eventId });
 // { status: "accepted" | "duplicate", eventId, requestId }
+// or, for an event with both anonymousId and userId: { status: "conflict", code, eventId, requestId }
 ```
 
 Every event gets a UUIDv7 `eventId`, and every retry reuses it, so an event counts once even when a response is lost and the request is sent again. When your own job retries `send()`, create the ID once with `createEventId()`, store it with the job, and pass it on every attempt:
@@ -86,7 +89,7 @@ await graytower.send("account_created", { anonymousId, eventId });
 
 ## Identify
 
-`identify()` links the visitor to your own user after sign-up or sign-in, so their journey, their events, and their Stripe payments come together as one person. It follows the same rules as identify in the browser, and uses the same Custom events key as `track()`.
+`identify()` links the visitor to your own user after sign-in (after sign-up, use [`signup()`](#lifecycle-events)), so their journey, their events, and their Stripe payments come together as one person. It follows the same rules as identify in the browser, and uses the same Custom events key as `track()`.
 
 ```ts
 graytower.identify({
@@ -113,7 +116,35 @@ A `conflict` is the API refusing the link for good. It isn't an error, so it's n
 - **`account_switch_requires_reset`:** this visitor is already linked to another user, for example on a shared computer. The first user keeps the visitor; the browser has to reset its visitor ID before the next user signs in.
 - **`crossed_identities`:** the `userId` and the `email` already belong to two different people.
 
-Queued conflicts are counted in `stats().identifyConflicts` and logged as a warning at most once every 5 minutes per code. Identify isn't available on websites with cookieless tracking: they have no visitor ID to link, and the API answers `identity_mode_limited`.
+Queued conflicts (from identify, signups, and events with both IDs) are counted in `stats().identifyConflicts` and logged as a warning at most once every 5 minutes per code. Identify isn't available on websites with cookieless tracking: they have no visitor ID to link, and the API answers `identity_mode_limited`.
+
+## Events by user ID
+
+Send `userId` instead of `anonymousId` when the action happens with no browser request in hand: a cron job, a queue worker, a webhook from another service.
+
+```ts
+graytower.track("invoice_sent", { userId: user.id, params: { count: "3" } });
+```
+
+The event is stored for that user, and no visitor is created. Once `identify()` links the user to a visitor (in the browser or on the server, before or after the event), journeys, goals and funnels show it as that person's. Until then, the user is listed in Users and goal completions by their `userId`, labelled "Identified, no journey".
+
+Send both when you have both: the event joins the visitor's journey, and the visitor is linked to the user exactly as `identify()` does. If that link conflicts, the answer is `conflict` with its [code](#identify): the event is still stored, only the link is refused.
+
+## Lifecycle events
+
+Three reserved names describe product actions your backend knows about first. Each has a fixed shape.
+
+```ts
+// A completed sign-up: identify, counted as the person's signup.
+graytower.signup({ anonymousId: getVisitorId(request), userId: user.id, email: user.email });
+
+// A trial that began without a card. free_trial is a synonym, reported as trial_started.
+graytower.track("trial_started", { userId: user.id, params: { plan: "pro" } });
+```
+
+- **`signup()`** takes what `identify()` takes and answers the same way, including `conflict` and `{ send: true }`. **A person signs up once:** if you track signup in the browser too, the second one (in either order) still links the visitor but isn't counted again. It isn't available on websites with cookieless tracking.
+- **`trial_started`** and **`free_trial`** accept only a `plan` param, and take `anonymousId`, `userId`, or both, like any event. Trials with a card come from Stripe.
+- **Money and subscription names** (`payment`, `trial_converted`, `subscription_*`) come only from Stripe Connect, so Stripe stays the single source of truth for revenue. Sending one is rejected with `stripe_derived_name`: connect Stripe in **Website settings** instead.
 
 ## Payment attribution
 
@@ -307,6 +338,7 @@ const graytower = new Graytower<{
 
 graytower.track("account_created", { anonymousId, params: { plan: "pro" } }); // ok
 graytower.track("account_created", { anonymousId }); // error: params are required
+graytower.track("trial_started", { userId, params: { plan: "pro" } }); // lifecycle names are always typed
 ```
 
 ## Reliability
@@ -317,7 +349,7 @@ graytower.track("account_created", { anonymousId }); // error: params are requir
 - **Usage limits.** On `quota_exceeded`, sending pauses until the limit resets. Events that can't wait that long are dropped and reported.
 - **One request at a time,** in the order events were tracked. Batches respect the API's limits of 100 events and 256 KB.
 - **The queue lives in memory.** A crash or a killed process loses what's queued. For events that must never be lost, call `send()` from a job queue that retries (Inngest, BullMQ, a database outbox), with an `eventId` stored with the job.
-- **`stats()`** returns `queued`, `deliveredEvents`, `rejectedEvents`, `droppedEvents`, and `identifyConflicts` for your monitoring. Queued identify calls count with the events.
+- **`stats()`** returns `queued`, `deliveredEvents`, `rejectedEvents`, `droppedEvents`, and `identifyConflicts` for your monitoring. Queued identify calls and signups count with the events; `identifyConflicts` counts every queued operation whose link conflicted.
 - **`shutdown({ timeoutMs })`** (5 seconds by default) sends what's queued at once, cutting any backoff wait short, keeps retrying while a retry fits in `timeoutMs`, and reports what's left. Call it on `SIGTERM`: Node's `beforeExit` doesn't fire on signals or `process.exit()`.
 
 ## Troubleshooting

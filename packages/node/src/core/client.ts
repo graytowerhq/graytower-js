@@ -13,10 +13,10 @@ import {
   type EventStatus,
   type IdentifyConflictCode,
   interpret,
+  type OperationStatus,
   type Outcome,
   parseAttribution,
   parseBatch,
-  parseIdentify,
   parseSingle,
 } from "./outcome.js";
 import {
@@ -33,9 +33,8 @@ import {
   buildEvent,
   buildIdentify,
   buildPaymentAttribution,
-  type EventOperation,
   type EventParams,
-  type IdentifyOperation,
+  type Operation,
   operationLabel,
 } from "./validate.js";
 
@@ -73,23 +72,67 @@ type ParamsOption<P> = [P] extends [never]
     ? { params?: P }
     : { params: P };
 
-/** Options for `track()` and `send()`. */
-export type EventOptions<P = EventParams> = {
-  /** The visitor's `_gt_id` cookie value, so the event joins their journey. Don't invent one. */
-  anonymousId: string;
+/**
+ * Reserved event names you can send, with their fixed params. `free_trial` is a synonym of
+ * `trial_started`: a trial that began without a card. Trials with a card come from Stripe.
+ */
+export interface LifecycleEvents {
+  trial_started: { plan?: string | undefined };
+  free_trial: { plan?: string | undefined };
+}
+
+/** Your event names, and the lifecycle names. */
+export type EventName<Events extends EventMap> = (keyof Events & string) | keyof LifecycleEvents;
+
+/** The params of an event: fixed for the lifecycle names, from your `EventMap` otherwise. */
+export type ParamsOf<Events extends EventMap, Name> = Name extends keyof LifecycleEvents
+  ? LifecycleEvents[Name]
+  : Events[Name & keyof Events];
+
+/**
+ * Options for `track()` and `send()`: an `anonymousId`, a `userId`, or both. (On a cookieless
+ * website both are ignored and may be left out.)
+ */
+export type EventOptions<P = EventParams> = (
+  | {
+      /** The visitor's `_gt_id` cookie value, so the event joins their journey. Don't invent one. */
+      anonymousId: string;
+      /** Your own user ID, as sent to `identify()`. With `anonymousId`, it also links the two. */
+      userId?: string | undefined;
+    }
+  | {
+      anonymousId?: undefined;
+      /**
+       * Your own stable, opaque user ID, as sent to `identify()`: for jobs and webhooks with no
+       * visitor cookie in hand. The event joins the user's journey once they're identified.
+       */
+      userId: string;
+    }
+) & {
   /** A UUIDv7. Generated when left out. Pass your own (see `createEventId()`) to dedupe retries of your own job. */
   eventId?: string | undefined;
   /** When the event happened. Default: the time inside the `eventId`. Within the last 24 hours. */
   occurredAt?: Date | string | undefined;
 } & ParamsOption<P>;
 
-/** The answer to `send()`. */
-export interface SendResult {
-  /** `duplicate` is a success too: Graytower already had this `eventId`. `disabled`: the client is a no-op. */
-  status: EventStatus | "disabled";
-  eventId: string;
-  requestId: string | undefined;
-}
+/** The answer to `send()`, `identify(input, { send: true })`, and `signup(input, { send: true })`. */
+export type SendResult =
+  | {
+      /** `duplicate` is a success too: Graytower already had this `eventId`. `disabled`: the client is a no-op. */
+      status: EventStatus | "disabled";
+      eventId: string;
+      requestId: string | undefined;
+    }
+  | {
+      /**
+       * The visitor and user couldn't be linked, for good: don't retry. It isn't an error, and
+       * an event is still stored. See `IdentifyConflictCode`.
+       */
+      status: "conflict";
+      code: IdentifyConflictCode;
+      eventId: string;
+      requestId: string | undefined;
+    };
 
 export interface PaymentAttributionInput {
   /** A PaymentIntent (`pi_…`). Send this or `checkoutSessionId`. */
@@ -120,27 +163,17 @@ export interface IdentifyInput {
   occurredAt?: Date | string | undefined;
 }
 
-/** Options for `identify()`. */
+/** What `signup()` takes: the same as `identify()`. */
+export type SignupInput = IdentifyInput;
+
+/** Options for `identify()` and `signup()`. */
 export interface IdentifyOptions {
   /** Send it now and resolve with the API's answer, instead of queueing it with `track()` events. */
   send?: boolean | undefined;
 }
 
-/** The answer to `identify(input, { send: true })`. */
-export type IdentifyResult =
-  | {
-      /** `duplicate` is a success too: Graytower already had this `eventId`. `disabled`: the client is a no-op. */
-      status: EventStatus | "disabled";
-      eventId: string;
-      requestId: string | undefined;
-    }
-  | {
-      /** Refused for good, and not an error: don't retry. See `IdentifyConflictCode`. */
-      status: "conflict";
-      code: IdentifyConflictCode;
-      eventId: string;
-      requestId: string | undefined;
-    };
+/** The answer to `identify(input, { send: true })` and `signup(input, { send: true })`. */
+export type IdentifyResult = SendResult;
 
 export interface ClientStats {
   /** Events and identify calls waiting in the queue, including a batch being sent. */
@@ -151,7 +184,7 @@ export interface ClientStats {
   rejectedEvents: number;
   /** Queued events and identify calls dropped without delivery: queue full, retry budget spent, quota, or shutdown. */
   droppedEvents: number;
-  /** Queued identify calls the API answered with `conflict`: delivered, but the visitor wasn't linked. */
+  /** Queued operations the API answered with `conflict`: delivered, but the visitor and user weren't linked. */
   identifyConflicts: number;
 }
 
@@ -166,7 +199,7 @@ export interface ShutdownOptions {
 }
 
 interface QueueItem {
-  event: BuiltOperation<EventOperation | IdentifyOperation>;
+  event: BuiltOperation<Operation>;
   enqueuedAt: number;
 }
 
@@ -281,7 +314,10 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
    * Queues an event and returns at once. It's sent in the background, in a batch, with retries.
    * Never throws: problems go to `onError`.
    */
-  track<Name extends keyof Events & string>(name: Name, options: EventOptions<Events[Name]>): void {
+  track<Name extends EventName<Events>>(
+    name: Name,
+    options: EventOptions<ParamsOf<Events, Name>>,
+  ): void {
     try {
       if (this.#closed) {
         this.#warnOnce("track-after-shutdown", "[graytower] track() after shutdown() is ignored.");
@@ -310,9 +346,9 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
    * subclass when the event wasn't stored, after up to 3 attempts within about 5 seconds.
    * Use it inside a job that retries on failure, and pass the same `eventId` on every retry.
    */
-  async send<Name extends keyof Events & string>(
+  async send<Name extends EventName<Events>>(
     name: Name,
-    options: EventOptions<Events[Name]>,
+    options: EventOptions<ParamsOf<Events, Name>>,
   ): Promise<SendResult> {
     this.#throwIfClosed();
     const config = this.#config;
@@ -346,12 +382,11 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
       202,
       parseSingle(op.eventId),
     );
-    this.#log(`sent ${op.type} ${op.eventId}: ${outcome.data} (${outcome.requestId ?? "-"})`);
-    return { status: outcome.data, eventId: op.eventId, requestId: outcome.requestId };
+    return this.#answer(op, outcome.data, outcome.requestId);
   }
 
   /**
-   * Links a visitor (`anonymousId`, the `_gt_id` cookie) to your user, after sign-up or sign-in.
+   * Links a visitor (`anonymousId`, the `_gt_id` cookie) to your user, after sign-in.
    *
    * By default it's queued with `track()` events and sent in the same ordered batch, so it
    * never arrives after the events queued behind it. It returns at once and never throws:
@@ -368,37 +403,58 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
   identify(input: IdentifyInput, options?: IdentifyOptions & { send?: false | undefined }): void;
   identify(input: IdentifyInput, options?: IdentifyOptions): Promise<IdentifyResult> | undefined;
   identify(input: IdentifyInput, options?: IdentifyOptions): Promise<IdentifyResult> | undefined {
+    return this.#link("identify", input, options);
+  }
+
+  /**
+   * Records a completed sign-up: it links the visitor to your user exactly as `identify()`
+   * does, and counts as the person's signup. A person signs up once, so a second signup for the
+   * same person (from the browser or the server, in either order) still links but isn't
+   * counted again. Queued by default; `{ send: true }` sends it now, as with `identify()`.
+   */
+  signup(input: SignupInput, options: IdentifyOptions & { send: true }): Promise<IdentifyResult>;
+  signup(input: SignupInput, options?: IdentifyOptions & { send?: false | undefined }): void;
+  signup(input: SignupInput, options?: IdentifyOptions): Promise<IdentifyResult> | undefined;
+  signup(input: SignupInput, options?: IdentifyOptions): Promise<IdentifyResult> | undefined {
+    return this.#link("signup", input, options);
+  }
+
+  #link(
+    method: "identify" | "signup",
+    input: IdentifyInput,
+    options: IdentifyOptions | undefined,
+  ): Promise<IdentifyResult> | undefined {
     let direct = false;
     try {
       direct = options?.send === true;
     } catch {
       // A throwing getter on options: queue it.
     }
-    if (direct) return this.#sendIdentify(input);
-    this.#queueIdentify(input);
+    if (direct) return this.#sendLink(method, input);
+    this.#queueLink(method, input);
     return undefined;
   }
 
-  #queueIdentify(input: IdentifyInput): void {
+  #queueLink(method: "identify" | "signup", input: IdentifyInput): void {
     try {
       if (this.#closed) {
         this.#warnOnce(
-          "identify-after-shutdown",
-          "[graytower] identify() after shutdown() is ignored.",
+          `${method}-after-shutdown`,
+          `[graytower] ${method}() after shutdown() is ignored.`,
         );
         return;
       }
       if (!this.#eventsActive()) return;
-      const built = buildIdentify(input, this.#clock.now());
+      const built = buildIdentify(input, this.#clock.now(), method === "signup");
       if (!built.ok) {
         this.#report(built.error);
         return;
       }
-      this.#log(`queued identify ${built.operation.op.eventId}`);
+      this.#log(`queued ${method} ${built.operation.op.eventId}`);
       this.#enqueue({ event: built.operation, enqueuedAt: this.#clock.now() });
     } catch (cause) {
       this.#report(
-        new ValidationError("identify() couldn't read its arguments.", {
+        new ValidationError(`${method}() couldn't read its arguments.`, {
           code: "invalid_payload",
           cause,
         }),
@@ -406,7 +462,7 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
     }
   }
 
-  async #sendIdentify(input: IdentifyInput): Promise<IdentifyResult> {
+  async #sendLink(method: "identify" | "signup", input: IdentifyInput): Promise<IdentifyResult> {
     this.#throwIfClosed();
     const config = this.#config;
     if (config.disabled || config.eventsKey.kind === "missing") {
@@ -427,9 +483,9 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
 
     let built: ReturnType<typeof buildIdentify>;
     try {
-      built = buildIdentify(input, this.#clock.now());
+      built = buildIdentify(input, this.#clock.now(), method === "signup");
     } catch (cause) {
-      throw new ValidationError("identify() couldn't read its arguments.", {
+      throw new ValidationError(`${method}() couldn't read its arguments.`, {
         code: "invalid_payload",
         cause,
       });
@@ -437,18 +493,21 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
     if (!built.ok) throw built.error;
     const { op, json } = built.operation;
     const outcome = await this.#direct(
-      PATHS.identify,
+      method === "signup" ? PATHS.event : PATHS.identify,
       config.eventsKey.key,
       json,
       [op.eventId],
       202,
-      parseIdentify(op.eventId),
+      parseSingle(op.eventId),
     );
-    const answer = outcome.data;
+    return this.#answer(op, outcome.data, outcome.requestId);
+  }
+
+  #answer(op: Operation, answer: OperationStatus, requestId: string | undefined): SendResult {
     this.#log(
-      `identified ${op.eventId}: ${answer.status}${answer.status === "conflict" ? ` (${answer.code})` : ""} (${outcome.requestId ?? "-"})`,
+      `sent ${operationLabel(op)} ${op.eventId}: ${answer.status}${answer.status === "conflict" ? ` (${answer.code})` : ""} (${requestId ?? "-"})`,
     );
-    return { ...answer, eventId: op.eventId, requestId: outcome.requestId };
+    return { ...answer, eventId: op.eventId, requestId };
   }
 
   /**
@@ -641,7 +700,8 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
           accepted++;
           if (result.status === "conflict") {
             this.#conflicts++;
-            this.#warnConflict(result.code, batch[index]?.event.op.eventId);
+            const op = batch[index]?.event.op;
+            if (op) this.#warnConflict(result.code, op);
           }
         });
         this.#delivered += accepted;
@@ -884,15 +944,16 @@ export class GraytowerClient<Events extends EventMap = Record<string, EventParam
   }
 
   /** A conflict isn't an error, so it never reaches `onError`; it's logged once per code every 5 minutes. */
-  #warnConflict(code: string, eventId: string | undefined): void {
-    this.#log(`identify ${eventId ?? "-"}: conflict (${code})`);
+  #warnConflict(code: string, op: Operation): void {
+    const label = operationLabel(op);
+    this.#log(`${label} ${op.eventId}: conflict (${code})`);
     const key = `conflict:${code}`;
     const now = this.#clock.now();
     const last = this.#lastLogged.get(key);
     if (last !== undefined && now - last < ERROR_LOG_INTERVAL_MS) return;
     this.#lastLogged.set(key, now);
     this.#logger.warn(
-      `[graytower] identify conflict (${code}): the visitor wasn't linked. Use identify(input, { send: true }) to read the answer.`,
+      `[graytower] conflict (${code}) on ${label}: the visitor and user weren't linked. Send it with { send: true } or send() to read the answer.`,
     );
   }
 

@@ -27,8 +27,17 @@ untyped.track("anything", { anonymousId });
 untyped.track("anything", { anonymousId, params: { plan: "pro", coupon: undefined } });
 // @ts-expect-error params are strings
 untyped.track("anything", { anonymousId, params: { seats: 3 } });
-// @ts-expect-error anonymousId is required
+// @ts-expect-error anonymousId, userId, or both
 untyped.track("anything", {});
+untyped.track("anything", { userId: "user_42" });
+untyped.track("anything", { anonymousId, userId: "user_42" });
+// @ts-expect-error userId is a string
+untyped.track("anything", { userId: 42 });
+// Lifecycle names have fixed params, whatever the event map.
+untyped.track("trial_started", { userId: "user_42", params: { plan: "pro" } });
+untyped.track("free_trial", { anonymousId });
+// @ts-expect-error a trial accepts only plan
+untyped.track("trial_started", { userId: "user_42", params: { coupon: "x" } });
 
 type Events = {
   account_created: { plan: "free" | "pro" };
@@ -47,6 +56,7 @@ typed.track("logged_in", { anonymousId, params: { a: "b" } });
 typed.track("invited", { anonymousId });
 // @ts-expect-error unknown event name
 typed.track("unknown_event", { anonymousId });
+typed.track("trial_started", { userId: "user_42", params: { plan: "pro" } });
 
 async function direct(): Promise<void> {
   const result: SendResult = await typed.send("logged_in", {
@@ -54,8 +64,13 @@ async function direct(): Promise<void> {
     eventId: createEventId(),
     occurredAt: new Date(),
   });
-  const status: "accepted" | "duplicate" | "disabled" = result.status;
-  void status;
+  if (result.status === "conflict") {
+    const code: IdentifyConflictCode = result.code;
+    void code;
+  } else {
+    const status: "accepted" | "duplicate" | "disabled" = result.status;
+    void status;
+  }
 
   const attribution = await typed.payments.attribute({ checkoutSessionId: "cs_1", userId: "u" });
   if (attribution.status === "attributed") {
@@ -102,6 +117,18 @@ async function direct(): Promise<void> {
   typed.identify({ anonymousId, userId: 42 });
   // @ts-expect-error no traits in 1.0
   typed.identify({ anonymousId, userId: "u", traits: { plan: "pro" } });
+
+  // signup() takes what identify() takes, and answers the same way.
+  typed.signup({ anonymousId, userId: "user_42", email: "ada@example.com" });
+  // @ts-expect-error a queued signup returns no promise
+  typed.signup({ anonymousId, userId: "user_42" }).then(() => {});
+  const signedUp: IdentifyResult = await typed.signup(
+    { anonymousId, userId: "user_42" },
+    { send: true },
+  );
+  void signedUp;
+  // @ts-expect-error signup needs the visitor
+  typed.signup({ userId: "user_42" });
 }
 void direct;
 

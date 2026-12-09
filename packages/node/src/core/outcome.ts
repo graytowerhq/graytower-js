@@ -23,7 +23,8 @@ export type Outcome<T> =
 export type EventStatus = "accepted" | "duplicate";
 
 /**
- * Why an identify call was refused for good. `crossed_identities`: the userId and email already
+ * Why linking a visitor to a user was refused for good, on an identify call, a signup, or an
+ * event with both `anonymousId` and `userId` (the event itself is stored). `crossed_identities`: the userId and email already
  * belong to two different people. `account_switch_requires_reset`: the visitor is already
  * linked to another user; the browser must reset its visitor ID before a new user is linked.
  * Other codes may be added later.
@@ -33,12 +34,12 @@ export type IdentifyConflictCode =
   | "account_switch_requires_reset"
   | (string & {});
 
-/** The answer to one identify call. A conflict is permanent, but it isn't an error. */
-export type IdentifyStatus =
+/** The answer to one operation. A conflict is permanent, but it isn't an error. */
+export type OperationStatus =
   | { status: EventStatus }
   | { status: "conflict"; code: IdentifyConflictCode };
 
-export type BatchItemResult = IdentifyStatus | { status: "rejected"; error: GraytowerError };
+export type BatchItemResult = OperationStatus | { status: "rejected"; error: GraytowerError };
 
 /** Used when `quota_exceeded` arrives with no wait at all, which the API doesn't do today. */
 const DEFAULT_QUOTA_WAIT_MS = 60_000;
@@ -145,19 +146,9 @@ function withEventIds(error: NetworkError, eventIds: string[]): NetworkError {
   });
 }
 
-/** Reads `{ data: { eventId, status } }` from a single-event response. */
+/** Reads `{ data: { eventId, status, code? } }` from an events or identify response. */
 export function parseSingle(eventId: string) {
-  return (json: unknown): EventStatus | undefined => {
-    if (!isRecord(json) || !isRecord(json.data)) return undefined;
-    const { status } = json.data;
-    if (json.data.eventId !== eventId) return undefined;
-    return status === "accepted" || status === "duplicate" ? status : undefined;
-  };
-}
-
-/** Reads `{ data: { eventId, status, code? } }` from an identify response. */
-export function parseIdentify(eventId: string) {
-  return (json: unknown): IdentifyStatus | undefined => {
+  return (json: unknown): OperationStatus | undefined => {
     if (!isRecord(json) || !isRecord(json.data)) return undefined;
     const { status, code } = json.data;
     if (json.data.eventId !== eventId) return undefined;

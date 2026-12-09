@@ -7,9 +7,11 @@ export type {
   IdentifyInput,
   IdentifyOptions,
   IdentifyResult,
+  LifecycleEvents,
   PaymentAttributionInput,
   SendResult,
   ShutdownOptions,
+  SignupInput,
 } from "./core/client.js";
 export { SDK_VERSION } from "./core/client.js";
 export type {

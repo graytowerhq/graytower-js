@@ -70,8 +70,20 @@ const queuedAgain = await graytower.identify(
 );
 assert(queuedAgain.status === "duplicate", "the queued identify wasn't stored");
 
+// Events by userId alone or with the visitor, a card-less trial, and a signup. The same visitor
+// and user as above, so linking them again never conflicts.
+const answers = {
+  userOnly: await graytower.send("sdk_ci_user_event", { userId }),
+  both: await graytower.send("sdk_ci_user_event", { anonymousId, userId }),
+  trial: await graytower.send("trial_started", { userId, params: { plan: "ci" } }),
+  signup: await graytower.signup({ anonymousId, userId }, { send: true }),
+};
+for (const [name, answer] of Object.entries(answers)) {
+  assert(answer.status === "accepted", `${name} returned ${JSON.stringify(answer)}`);
+}
+
 await graytower.shutdown();
 assert(errors.length === 0, `onError: ${errors.join("; ")}`);
 console.log(
-  `ok: 4 test events and 2 identify calls stored on ${new URL(baseUrl).host}, and retries came back duplicate`,
+  `ok: 7 test events, a signup and 2 identify calls stored on ${new URL(baseUrl).host}, and retries came back duplicate`,
 );
