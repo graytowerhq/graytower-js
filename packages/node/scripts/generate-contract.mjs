@@ -22,6 +22,20 @@ function required(value, what) {
   return value;
 }
 
+/**
+ * A property's pattern, with its `not: { pattern }` (if any) folded in as a lookahead, so
+ * one RegExp accepts exactly what the schema accepts.
+ */
+function patternOf(property, what) {
+  const pattern = required(property?.pattern, `${what}.pattern`);
+  const not = property.not?.pattern;
+  if (not === undefined) return pattern;
+  if (!pattern.startsWith("^") || !not.startsWith("^")) {
+    throw new Error(`Can't combine the patterns of ${what}: both must start with ^`);
+  }
+  return `^(?!${not.slice(1)})${pattern.slice(1)}`;
+}
+
 /** Reads N from a `{1,N}` quantifier, the only place the spec states some lengths. */
 function maxFromPattern(pattern, what) {
   const match = /\{1,(\d+)\}/.exec(required(pattern, what));
@@ -57,7 +71,7 @@ const contract = {
   },
   patterns: {
     eventId: required(event.eventId.pattern, "eventId.pattern"),
-    anonymousId: required(event.anonymousId.pattern, "anonymousId.pattern"),
+    anonymousId: patternOf(event.anonymousId, "anonymousId"),
     paymentIntentId: required(payment.paymentIntentId.pattern, "paymentIntentId.pattern"),
     checkoutSessionId: required(payment.checkoutSessionId.pattern, "checkoutSessionId.pattern"),
     visitorId: required(payment.visitorId.pattern, "visitorId.pattern"),
