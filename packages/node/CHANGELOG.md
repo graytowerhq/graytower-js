@@ -1,5 +1,20 @@
 # @graytower/node
 
+## 0.5.0
+
+### Minor Changes
+
+- 6da4daf: Events by user ID, and lifecycle events.
+  - `track()` and `send()` take a `userId`, with or without `anonymousId`. Send it alone from jobs and webhooks with no visitor cookie in hand; the event joins the user's journey once they're identified. With both, the event also links the visitor to the user, as `identify()` does.
+  - `send()` can now resolve with `{ status: "conflict", code }` when that link is refused (the event is still stored). `SendResult` is a union, so code that reads `result.status` as only `accepted | duplicate | disabled` needs a `conflict` branch.
+  - New `signup()`: identify, counted as the person's signup. Queued by default, or `{ send: true }` for the answer, like `identify()`.
+  - `trial_started` and `free_trial` are typed with their fixed `plan` param, whatever your event map.
+  - `stats().identifyConflicts` now also counts conflicts from signups and from events with both IDs.
+
+### Patch Changes
+
+- 8faf217: A version-8 UUID is no longer accepted as an `anonymousId`, matching the API: it's reported as a `ValidationError` instead of being sent and rejected.
+
 ## 0.4.0
 
 ### Minor Changes
