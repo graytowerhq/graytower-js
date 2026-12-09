@@ -79,6 +79,47 @@ The Graytower script on the destination adopts the visitor ID and removes `_gt_v
 - Without a valid visitor ID (no cookie yet, or a cookieless website), or for a URL that isn't an absolute `http(s)` URL, it returns the URL unchanged. It never throws.
 - `_gt_vid` is analytics context, not a credential: anyone with the link joins that visitor, so don't put it in links you share publicly or send by email.
 
+## Express, Hono, and Fastify
+
+The middleware gives each request a Graytower helper with the visitor ID already read from the cookie: `track()`, `send()`, `identify()`, `signup()`, and `crossDomainUrl()`, with `anonymousId` filled in. Pass your own client; each import adds about 1.3 KB.
+
+```ts
+// Express
+import { graytowerMiddleware } from "@graytower/node/express";
+
+app.use(graytowerMiddleware(graytower));
+app.post("/signup", (req, res) => {
+  req.graytower.signup({ userId: user.id, email: user.email });
+});
+```
+
+```ts
+// Hono
+import { graytowerMiddleware } from "@graytower/node/hono";
+
+const app = new Hono().use(graytowerMiddleware(graytower));
+app.post("/upgrade", (c) => {
+  c.get("graytower").track("plan_upgraded", { params: { plan: "pro" } });
+  return c.json({ ok: true });
+});
+```
+
+```ts
+// Fastify: register it at the root, and every route has it
+import { graytowerPlugin } from "@graytower/node/fastify";
+
+await app.register(graytowerPlugin(graytower));
+app.post("/login", async (request) => {
+  request.graytower.identify({ userId: user.id });
+});
+```
+
+- **`anonymousId` defaults to the request's visitor.** Pass your own to override it, and pass `userId` as usual. Without a cookie (or on a cookieless website), `visitorId` is `undefined`: send events with a `userId` there.
+- **One client per process** on a long-running server: create it once and pass it in. On Cloudflare Workers, pass a function instead, and it creates a client for each request that tracks something: `graytowerMiddleware((c) => new Graytower({ apiKey: c.env.GRAYTOWER_SERVER_EVENT_KEY, ctx: c.executionCtx }))`.
+- **Typed events:** in Hono, `graytowerMiddleware(new Graytower<Events>())` types `c.get("graytower")` (if you declare your app's `Variables` yourself, add `GraytowerVariables<Events>`). In Express and Fastify, `req.graytower` uses the default event map; for your own, narrow it: `req.graytower as GraytowerRequest<Events>`.
+- The middleware never throws and always passes the request on. `track()`, `identify()`, and `signup()` behave as on the client: queued, never throwing.
+- Typings: Fastify 5 and Hono 5 need a newer TypeScript than the SDK's 5.0 minimum. Use the version your framework asks for.
+
 ## `track()` or `send()`
 
 |                   | `track()`                                  | `send()`                                           |
@@ -398,8 +439,11 @@ Every runtime above runs in CI on each change.
 | `@graytower/node` (Edge and Workers) | 9.4 KB               |
 | `@graytower/node/visitor`            | 0.9 KB               |
 | `@graytower/node/stripe`             | 0.6 KB               |
+| `@graytower/node/express`            | 1.3 KB               |
+| `@graytower/node/hono`               | 1.3 KB               |
+| `@graytower/node/fastify`            | 1.3 KB               |
 
-No runtime dependencies. Each entry has a 10 KB (helpers: 1 KB) budget that CI enforces.
+No runtime dependencies. Each entry has a size budget that CI enforces: 10 KB for the client, 1 KB for the visitor and Stripe helpers, 2 KB for the framework middleware.
 
 Loading the package takes about 5 ms and `new Graytower()` about 1 ms (Node 24, median of 25 cold processes, ESM and CommonJS alike). The constructor sends nothing and opens no connection; the first request goes out with the first event. To measure it on your own machine, run `pnpm cold-start` in `packages/node` of the [repository](https://github.com/graytowerhq/graytower-js).
 
