@@ -184,7 +184,11 @@ export interface ClientStats {
   rejectedEvents: number;
   /** Queued events and identify calls dropped without delivery: queue full, retry budget spent, quota, or shutdown. */
   droppedEvents: number;
-  /** Queued operations the API answered with `conflict`: delivered, but the visitor and user weren't linked. */
+  /**
+   * Identity link conflicts: queued `identify()` calls, `signup()` calls, and events with both
+   * `anonymousId` and `userId` that the API answered with `conflict`. They're delivered (and
+   * an event is stored), but the visitor and user weren't linked. See `IdentifyConflictCode`.
+   */
   identifyConflicts: number;
 }
 
