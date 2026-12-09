@@ -18,10 +18,10 @@ Include the package and version, what an attacker could do, and the steps to rep
 
 ## Supported versions
 
-| Package           | Supported                                                                                     |
-| ----------------- | --------------------------------------------------------------------------------------------- |
-| `@graytower/node` | The latest release. While the package is on `0.x`, fixes go into the next `0.x` release only. |
+| Package           | Supported                       |
+| ----------------- | ------------------------------- |
+| `@graytower/node` | `1.x`, the latest major version |
 
-From `1.0`, the latest major version gets all fixes, and the previous major gets security fixes for 12 months after the next one is released.
+The latest major version gets all fixes, and the previous major gets security fixes for 12 months after the next one is released. `0.x` releases are no longer supported: upgrade to `1.x`, which has the same API as `0.5.0`.
 
 Problems in the Graytower service itself (graytower.app and its API) go to the same address.

@@ -112,7 +112,8 @@
     "test:types": "node scripts/check-consumer-types.mjs",
     "lint:package": "publint --strict && attw --pack .",
     "size": "size-limit",
-    "smoke": "node smoke/run.mjs"
+    "smoke": "node smoke/run.mjs",
+    "cold-start": "node scripts/measure-cold-start.mjs"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",

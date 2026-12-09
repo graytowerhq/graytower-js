@@ -2,9 +2,9 @@
 
 The official JavaScript packages for [Graytower](https://graytower.app).
 
-| Package                            | Use it for                                                                                                             | Status                 |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| [`@graytower/node`](packages/node) | Send custom events and attribute Stripe payments from your backend: Node.js, Bun, Deno, Vercel, and Cloudflare Workers | In development (`0.x`) |
+| Package                            | Use it for                                                                                                             | Status         |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------- |
+| [`@graytower/node`](packages/node) | Send custom events and attribute Stripe payments from your backend: Node.js, Bun, Deno, Vercel, and Cloudflare Workers | Stable (`1.x`) |
 
 Everything these packages do goes through Graytower's public HTTP API, documented at [graytower.app/docs/developers](https://graytower.app/docs/developers/events-api) with an [OpenAPI document](https://graytower.app/api/v1/openapi.json). Any language can use that API directly.
 

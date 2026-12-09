@@ -4,8 +4,6 @@ Send custom events and attribute Stripe payments to [Graytower](https://graytowe
 
 Runs on Node.js 20+, Bun, Deno, Vercel Functions (Node and Edge), and Cloudflare Workers. No runtime dependencies.
 
-> **0.x:** the API may still change between minor versions. See the [changelog](./CHANGELOG.md).
-
 ## Quick start
 
 ```sh
@@ -349,7 +347,7 @@ graytower.track("trial_started", { userId, params: { plan: "pro" } }); // lifecy
 - **Usage limits.** On `quota_exceeded`, sending pauses until the limit resets. Events that can't wait that long are dropped and reported.
 - **One request at a time,** in the order events were tracked. Batches respect the API's limits of 100 events and 256 KB.
 - **The queue lives in memory.** A crash or a killed process loses what's queued. For events that must never be lost, call `send()` from a job queue that retries (Inngest, BullMQ, a database outbox), with an `eventId` stored with the job.
-- **`stats()`** returns `queued`, `deliveredEvents`, `rejectedEvents`, `droppedEvents`, and `identifyConflicts` for your monitoring. Queued identify calls and signups count with the events; `identifyConflicts` counts every queued operation whose link conflicted.
+- **`stats()`** returns `queued`, `deliveredEvents`, `rejectedEvents`, `droppedEvents`, and `identifyConflicts` for your monitoring. Queued identify calls and signups count with the events. `identifyConflicts` counts identity link conflicts: queued `identify()` and `signup()` calls, and events with both `anonymousId` and `userId`, that the API answered with `conflict`.
 - **`shutdown({ timeoutMs })`** (5 seconds by default) sends what's queued at once, cutting any backoff wait short, keeps retrying while a retry fits in `timeoutMs`, and reports what's left. Call it on `SIGTERM`: Node's `beforeExit` doesn't fire on signals or `process.exit()`.
 
 ## Troubleshooting
@@ -371,9 +369,26 @@ graytower.track("trial_started", { userId, params: { plan: "pro" } }); // lifecy
 
 Every runtime above runs in CI on each change.
 
+## Size and cold start
+
+| Entry                                | Minified and gzipped |
+| ------------------------------------ | -------------------- |
+| `@graytower/node` (Node)             | 9.6 KB               |
+| `@graytower/node` (Edge and Workers) | 9.4 KB               |
+| `@graytower/node/visitor`            | 0.7 KB               |
+| `@graytower/node/stripe`             | 0.6 KB               |
+
+No runtime dependencies. Each entry has a 10 KB (helpers: 1 KB) budget that CI enforces.
+
+Loading the package takes about 5 ms and `new Graytower()` about 1 ms (Node 24, median of 25 cold processes, ESM and CommonJS alike). The constructor sends nothing and opens no connection; the first request goes out with the first event. To measure it on your own machine, run `pnpm cold-start` in `packages/node` of the [repository](https://github.com/graytowerhq/graytower-js).
+
+## Versioning
+
+`@graytower/node` follows [semantic versioning](https://semver.org) from 1.0: a breaking change comes only in a new major version, with a migration guide. See the [changelog](./CHANGELOG.md).
+
 ## What the SDK sends
 
-Only what you pass to it, to the Graytower API at `baseUrl`. Requests carry a `User-Agent` such as `graytower-node/0.1.0 (node/22.11.0; api/v1)`, so Graytower can see which SDK and API versions are in use and contact users of versions with known problems. The SDK collects no other usage data.
+Only what you pass to it, to the Graytower API at `baseUrl`. Requests carry a `User-Agent` such as `graytower-node/1.0.0 (node/22.11.0; api/v1)`, so Graytower can see which SDK and API versions are in use and contact users of versions with known problems. The SDK collects no other usage data.
 
 Don't put personal data such as email addresses in event params.
 
