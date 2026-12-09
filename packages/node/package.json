@@ -19,7 +19,11 @@
     "server-side",
     "events",
     "stripe",
-    "attribution"
+    "attribution",
+    "express",
+    "hono",
+    "fastify",
+    "middleware"
   ],
   "type": "module",
   "sideEffects": false,
@@ -86,6 +90,36 @@
         "default": "./dist/stripe.cjs"
       }
     },
+    "./express": {
+      "import": {
+        "types": "./dist/express.d.ts",
+        "default": "./dist/express.js"
+      },
+      "require": {
+        "types": "./dist/express.d.cts",
+        "default": "./dist/express.cjs"
+      }
+    },
+    "./hono": {
+      "import": {
+        "types": "./dist/hono.d.ts",
+        "default": "./dist/hono.js"
+      },
+      "require": {
+        "types": "./dist/hono.d.cts",
+        "default": "./dist/hono.cjs"
+      }
+    },
+    "./fastify": {
+      "import": {
+        "types": "./dist/fastify.d.ts",
+        "default": "./dist/fastify.js"
+      },
+      "require": {
+        "types": "./dist/fastify.d.cts",
+        "default": "./dist/fastify.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -95,6 +129,15 @@
       ],
       "stripe": [
         "./dist/stripe.d.cts"
+      ],
+      "express": [
+        "./dist/express.d.cts"
+      ],
+      "hono": [
+        "./dist/hono.d.cts"
+      ],
+      "fastify": [
+        "./dist/fastify.d.cts"
       ]
     }
   },
@@ -115,14 +158,30 @@
     "smoke": "node smoke/run.mjs",
     "cold-start": "node scripts/measure-cold-start.mjs"
   },
+  "peerDependencies": {
+    "fastify": ">=4",
+    "hono": ">=4"
+  },
+  "peerDependenciesMeta": {
+    "fastify": {
+      "optional": true
+    },
+    "hono": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
     "@size-limit/esbuild": "14.3.0",
     "@size-limit/file": "14.3.0",
+    "@types/express": "5.0.6",
     "@types/node": "20.19.43",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "edge-runtime": "4.0.1",
+    "express": "5.3.0",
+    "fastify": "5.12.8",
+    "hono": "5.0.0",
     "miniflare": "4.20260730.0",
     "publint": "0.3.25",
     "size-limit": "14.3.0",
@@ -159,6 +218,27 @@
       "path": "dist/stripe.js",
       "import": "*",
       "limit": "1 KB",
+      "gzip": true
+    },
+    {
+      "name": "Express middleware, @graytower/node/express (minified + gzipped)",
+      "path": "dist/express.js",
+      "import": "*",
+      "limit": "2 KB",
+      "gzip": true
+    },
+    {
+      "name": "Hono middleware, @graytower/node/hono (minified + gzipped)",
+      "path": "dist/hono.js",
+      "import": "*",
+      "limit": "2 KB",
+      "gzip": true
+    },
+    {
+      "name": "Fastify plugin, @graytower/node/fastify (minified + gzipped)",
+      "path": "dist/fastify.js",
+      "import": "*",
+      "limit": "2 KB",
       "gzip": true
     }
   ]

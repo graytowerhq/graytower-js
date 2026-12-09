@@ -11,6 +11,9 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const consumer = join(root, "test/types/consumer.ts");
+// The framework middleware, checked only with the newest TypeScript: Fastify 5 and Hono 5 ship
+// typings that need a newer TypeScript than 5.0.
+const frameworks = join(root, "test/types/frameworks.ts");
 
 /** The tsc binary of an installed TypeScript, found through its package.json "bin". */
 function tscOf(pkg) {
@@ -56,10 +59,13 @@ try {
                     "@graytower/node": [root],
                     "@graytower/node/visitor": [join(root, "dist/visitor.d.cts")],
                     "@graytower/node/stripe": [join(root, "dist/stripe.d.cts")],
+                    "@graytower/node/express": [join(root, "dist/express.d.cts")],
+                    "@graytower/node/hono": [join(root, "dist/hono.d.cts")],
+                    "@graytower/node/fastify": [join(root, "dist/fastify.d.cts")],
                   }
                 : undefined,
           },
-          files: [consumer],
+          files: name === "TypeScript latest" ? [consumer, frameworks] : [consumer],
         }),
       );
       const label = `${name}, ${mode.moduleResolution}`;

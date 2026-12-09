@@ -65,7 +65,7 @@ const BATCH_WRAPPER_BYTES = 18;
 // biome-ignore lint/suspicious/noExplicitAny: `never` and specific param types must fit.
 export type EventMap = Record<string, any>;
 
-type ParamsOption<P> = [P] extends [never]
+export type ParamsOption<P> = [P] extends [never]
   ? { params?: undefined }
   : // biome-ignore lint/complexity/noBannedTypes: `{}` tests whether every param is optional.
     {} extends P
@@ -217,6 +217,12 @@ const consoleLogger: Logger = {
  * The client shared by every entry point. Use `Graytower` from `@graytower/node`.
  */
 export class GraytowerClient<Events extends EventMap = Record<string, EventParams>> {
+  /**
+   * Type-only, never set: carries the client's event map, so the framework middleware can infer
+   * it from `Graytower<Events>`.
+   */
+  declare readonly "~events"?: Events;
+
   /** Payment attribution. Always sent directly, never queued. */
   readonly payments: {
     /**
