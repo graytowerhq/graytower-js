@@ -1,10 +1,12 @@
 /**
- * `@graytower/node/visitor`: read the visitor's Graytower ID (the `_gt_id` cookie) on the server.
+ * `@graytower/node/visitor`: read the visitor's Graytower ID (the `_gt_id` cookie) on the server,
+ * and carry it in links to your other domains.
  *
  * ```ts
- * import { getVisitorId } from "@graytower/node/visitor";
+ * import { crossDomainUrl, getVisitorId } from "@graytower/node/visitor";
  *
  * const visitorId = getVisitorId(request); // Request, Express req, Hono c, Fastify request…
+ * const url = crossDomainUrl("https://checkout.example.net/pay", { visitorId });
  * ```
  *
  * No dependencies and no runtime-specific code: the same module runs in Node.js, Bun, Deno,
@@ -165,4 +167,76 @@ function fromCookieHeader(header: string): string | undefined {
     if (found) return found;
   }
   return undefined;
+}
+
+/** The query parameter that carries the visitor ID to another root domain. */
+export const VISITOR_PARAM = "_gt_vid";
+
+/**
+ * Every parameter the Graytower script reads from a cross-domain link: the visitor ID, then the
+ * session it continues. A server-built link carries only the visitor ID, so the rest are removed.
+ */
+const LINK_PARAMS: ReadonlySet<string> = new Set([
+  VISITOR_PARAM,
+  "_gt_sid",
+  "_gt_sst",
+  "_gt_sn",
+  "_gt_fs",
+  "_gt_sa",
+]);
+
+/** Options for `crossDomainUrl()`. */
+export interface CrossDomainUrlOptions {
+  /** The visitor's Graytower ID, from `getVisitorId()`. */
+  readonly visitorId: string | null | undefined;
+}
+
+/**
+ * A link to another of the website's root domains that keeps the same visitor, as the Graytower
+ * script does for clicked links: it adds `_gt_vid=<visitorId>` to the query. On arrival, the
+ * script on the destination adopts the visitor ID and removes the parameter from the address bar.
+ * Use it for redirects and links built on the server, for example to a checkout on another domain.
+ *
+ * The destination must be a root registered on the same website, with the Graytower script
+ * installed. The link keeps the person, not the session: the visit there starts a new session.
+ *
+ * Other query parameters, their encoding, and the fragment are kept; Graytower parameters already
+ * in the URL are replaced. Returns the URL unchanged, as a string, when the visitor ID is missing
+ * or invalid (as on cookieless websites) or the URL isn't an absolute `http:` or `https:` URL.
+ * Never throws.
+ */
+export function crossDomainUrl(url: string | URL, options: CrossDomainUrlOptions): string {
+  let original: string;
+  try {
+    original = String(url);
+  } catch {
+    return "";
+  }
+  try {
+    const visitorId = valid(options?.visitorId);
+    if (!visitorId) return original;
+    const target = new URL(original);
+    if (target.protocol !== "http:" && target.protocol !== "https:") return original;
+    // Edit the raw query so the other parameters keep their exact encoding.
+    const kept = target.search
+      .slice(1)
+      .split("&")
+      .filter((part) => part !== "" && !LINK_PARAMS.has(paramName(part)));
+    kept.push(`${VISITOR_PARAM}=${visitorId}`);
+    target.search = kept.join("&");
+    return target.href;
+  } catch {
+    return original;
+  }
+}
+
+/** The decoded name of one `name=value` query part. */
+function paramName(part: string): string {
+  const eq = part.indexOf("=");
+  const name = (eq < 0 ? part : part.slice(0, eq)).replace(/\+/g, " ");
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
 }

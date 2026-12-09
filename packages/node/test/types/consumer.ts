@@ -134,7 +134,12 @@ void direct;
 
 // @graytower/node/visitor, with the request types of common frameworks. The framework types are
 // copied in their published shapes (not installed), so this stays free of framework packages.
-import { getVisitorId, type VisitorIdSource } from "@graytower/node/visitor";
+import {
+  type CrossDomainUrlOptions,
+  crossDomainUrl,
+  getVisitorId,
+  type VisitorIdSource,
+} from "@graytower/node/visitor";
 
 declare const webRequest: Request;
 const fromRequest: string | undefined = getVisitorId(webRequest);
@@ -185,6 +190,14 @@ const source: VisitorIdSource = webRequest;
 void source;
 // @ts-expect-error not a request, cookie store, or header
 getVisitorId(42);
+
+// crossDomainUrl() takes a string or a URL and always returns a string.
+const crossOptions: CrossDomainUrlOptions = { visitorId: getVisitorId(webRequest) };
+const crossLink: string = crossDomainUrl("https://checkout.example.net/pay", crossOptions);
+void crossLink;
+crossDomainUrl(new URL("https://example.net"), { visitorId: null });
+// @ts-expect-error the visitor ID is required, even when it may be undefined
+crossDomainUrl("https://example.net", {});
 
 // @graytower/node/stripe: the result spreads into the Stripe SDK's metadata params.
 import {

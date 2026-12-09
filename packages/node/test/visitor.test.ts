@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getVisitorId, VISITOR_COOKIE } from "../src/visitor.js";
+import { crossDomainUrl, getVisitorId, VISITOR_COOKIE, VISITOR_PARAM } from "../src/visitor.js";
 
 const ID = "3f2c8a1e-5b7d-4c9e-8f1a-2b3c4d5e6f70";
 const OTHER = "9d8c7b6a-5f4e-4d3c-a2b1-0f9e8d7c6b5a";
@@ -115,5 +115,99 @@ describe("getVisitorId", () => {
       }),
     ).toBeUndefined();
     expect(getVisitorId(42 as never)).toBeUndefined();
+  });
+});
+
+describe("crossDomainUrl", () => {
+  const visitorId = ID;
+
+  it("adds _gt_vid to a link to another domain", () => {
+    expect(VISITOR_PARAM).toBe("_gt_vid");
+    expect(crossDomainUrl("https://checkout.example.net/pay", { visitorId })).toBe(
+      `https://checkout.example.net/pay?_gt_vid=${ID}`,
+    );
+  });
+
+  it("keeps the other parameters, their encoding, and the fragment", () => {
+    expect(
+      crossDomainUrl("https://example.net/pay?utm_source=docs&q=a%20b&plus=a+b&flag#card", {
+        visitorId,
+      }),
+    ).toBe(`https://example.net/pay?utm_source=docs&q=a%20b&plus=a+b&flag&_gt_vid=${ID}#card`);
+  });
+
+  it("matches what the browser script sends for the same link", () => {
+    const built = new URL(
+      crossDomainUrl("https://example.net/pay?utm_source=docs#card", { visitorId }),
+    );
+    const browser = new URL("https://example.net/pay?utm_source=docs#card");
+    browser.searchParams.set("_gt_vid", ID);
+    expect(built.href).toBe(browser.href);
+  });
+
+  it("replaces Graytower parameters already in the URL, so the link carries only this visitor", () => {
+    const url =
+      `https://example.net/pay?_gt_vid=${OTHER}&a=1&_gt_sid=${OTHER}&_gt_sst=1&_gt_sn=2` +
+      `&_gt_fs=2026-01-01&_gt_sa=x&%5Fgt%5Fvid=${OTHER}&_gt_vid`;
+    expect(crossDomainUrl(url, { visitorId })).toBe(`https://example.net/pay?a=1&_gt_vid=${ID}`);
+  });
+
+  it("accepts a URL object and leaves it unchanged", () => {
+    const url = new URL("https://example.net/pay?a=1");
+    expect(crossDomainUrl(url, { visitorId })).toBe(`https://example.net/pay?a=1&_gt_vid=${ID}`);
+    expect(url.href).toBe("https://example.net/pay?a=1");
+  });
+
+  it("works for http and for ports, IPs and localhost", () => {
+    expect(crossDomainUrl("http://localhost:3000/", { visitorId })).toBe(
+      `http://localhost:3000/?_gt_vid=${ID}`,
+    );
+    expect(crossDomainUrl("http://127.0.0.1:8080/a?", { visitorId })).toBe(
+      `http://127.0.0.1:8080/a?_gt_vid=${ID}`,
+    );
+  });
+
+  it("returns the URL unchanged without a valid visitor ID", () => {
+    const url = "https://example.net/pay?a=1";
+    for (const id of [
+      undefined,
+      null,
+      "",
+      "not-a-uuid",
+      "0189c2a4-7b1e-7c3d-8e4f-5a6b7c8d9e0f", // a UUIDv7
+      "00000000-0000-4000-8000-000000000000", // the cookieless placeholder
+      `${ID}&evil=1`,
+    ]) {
+      expect(crossDomainUrl(url, { visitorId: id })).toBe(url);
+    }
+    expect(crossDomainUrl(url, undefined as never)).toBe(url);
+  });
+
+  it("returns the URL unchanged when it isn't an absolute http(s) URL", () => {
+    for (const url of [
+      "/pay",
+      "pay?a=1",
+      "mailto:a@example.net",
+      "javascript:alert(1)",
+      "not a url",
+    ]) {
+      expect(crossDomainUrl(url, { visitorId })).toBe(url);
+    }
+  });
+
+  it("never throws", () => {
+    const hostile = {
+      toString(): never {
+        throw new Error("boom");
+      },
+    };
+    expect(crossDomainUrl(hostile as never, { visitorId })).toBe("");
+    expect(
+      crossDomainUrl("https://example.net/", {
+        get visitorId(): never {
+          throw new Error("boom");
+        },
+      }),
+    ).toBe("https://example.net/");
   });
 });

@@ -58,6 +58,27 @@ No visitor ID in hand, as in a cron job or a webhook from another service? Send 
 
 On a website with cookieless tracking, Graytower keeps no visitor profiles and sets no cookie, so `getVisitorId()` returns `undefined`. There, `anonymousId` and `userId` are both optional and ignored, and each event is stored on its own.
 
+### Links to your other domains
+
+When a website has more than one root domain (say `example.com` and `example.net`), the Graytower script keeps the visitor across them by adding `_gt_vid` to links people click. A redirect or link your server builds doesn't go through the script, so build it with `crossDomainUrl()`:
+
+```ts
+import { crossDomainUrl, getVisitorId } from "@graytower/node/visitor";
+
+const url = crossDomainUrl("https://checkout.example.net/pay?plan=pro", {
+  visitorId: getVisitorId(request),
+});
+// https://checkout.example.net/pay?plan=pro&_gt_vid=…
+return Response.redirect(url, 303);
+```
+
+The Graytower script on the destination adopts the visitor ID and removes `_gt_vid` from the address bar. The destination must be a root registered on the same website, with the script installed.
+
+- **The person carries over, the session doesn't:** a link from the server starts a new session on the destination. Links people click, decorated by the script, continue the session.
+- Other query parameters, their encoding, and the fragment are kept. Graytower parameters already in the URL are replaced.
+- Without a valid visitor ID (no cookie yet, or a cookieless website), or for a URL that isn't an absolute `http(s)` URL, it returns the URL unchanged. It never throws.
+- `_gt_vid` is analytics context, not a credential: anyone with the link joins that visitor, so don't put it in links you share publicly or send by email.
+
 ## `track()` or `send()`
 
 |                   | `track()`                                  | `send()`                                           |
@@ -375,7 +396,7 @@ Every runtime above runs in CI on each change.
 | ------------------------------------ | -------------------- |
 | `@graytower/node` (Node)             | 9.6 KB               |
 | `@graytower/node` (Edge and Workers) | 9.4 KB               |
-| `@graytower/node/visitor`            | 0.7 KB               |
+| `@graytower/node/visitor`            | 0.9 KB               |
 | `@graytower/node/stripe`             | 0.6 KB               |
 
 No runtime dependencies. Each entry has a 10 KB (helpers: 1 KB) budget that CI enforces.
