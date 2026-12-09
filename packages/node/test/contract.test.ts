@@ -25,7 +25,7 @@ function validator(name: string) {
   };
 }
 
-const validEvent = validator("EventOperation");
+const validEvent = validator("EventRequest");
 const validBatch = validator("BatchRequest");
 const validAttribution = validator("PaymentAttributionRequest");
 const validIdentify = validator("IdentifyOperation");
@@ -59,12 +59,22 @@ describe("every request the SDK builds matches the spec", () => {
     { anonymousId: ANON, occurredAt: new Date() },
     { anonymousId: ANON, occurredAt: "2026-12-06T10:00:00+02:00", eventId: createEventId() },
     { anonymousId: "00000000-0000-0000-0000-000000000000" },
+    { userId: "user_42" },
+    { userId: " user_42 ", params: { plan: "pro" } },
+    { anonymousId: ANON, userId: "user_42" },
   ];
+  /** Your own names, and the lifecycle names with their fixed params. */
+  const names = ["account_created", "trial_started", "free_trial"] as const;
 
   it("single events", async () => {
     const { client, api } = setup();
-    for (const input of eventInputs) await client.send("account_created", input);
-    expect(api.requests).toHaveLength(eventInputs.length);
+    for (const name of names) {
+      for (const input of eventInputs) {
+        const params = name === "account_created" ? input.params : input.params && { plan: "pro" };
+        await client.send(name, { ...input, params } as never);
+      }
+    }
+    expect(api.requests).toHaveLength(eventInputs.length * names.length);
     for (const request of api.requests) expect(validEvent(request.body)).toEqual([]);
   });
 
@@ -97,11 +107,20 @@ describe("every request the SDK builds matches the spec", () => {
     for (const request of api.requests) expect(validIdentify(request.body)).toEqual([]);
   });
 
-  it("batches that mix events and identify calls", async () => {
+  it("signups", async () => {
+    const { client, api } = setup();
+    for (const input of identifyInputs) await client.signup(input, { send: true });
+    expect(api.requests).toHaveLength(identifyInputs.length);
+    for (const request of api.requests) expect(validEvent(request.body)).toEqual([]);
+  });
+
+  it("batches that mix events, trials, signups and identify calls", async () => {
     const { client, api } = setup({ flushAt: 1000 });
     for (let i = 0; i < 20; i++) {
       client.track("plan_upgraded", eventInputs[i % eventInputs.length] as never);
+      client.track("trial_started", { userId: "user_42", params: { plan: "pro" } });
       client.identify(identifyInputs[i % identifyInputs.length] as never);
+      client.signup(identifyInputs[i % identifyInputs.length] as never);
     }
     await client.flush();
     expect(api.requests).toHaveLength(1);

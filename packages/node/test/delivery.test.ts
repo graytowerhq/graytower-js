@@ -653,11 +653,11 @@ describe("onError", () => {
 
   it("by default logs each code at most once every 5 minutes", async () => {
     const { client, logger } = setup({ onError: undefined });
-    client.track("a", {} as never);
-    client.track("a", {} as never);
+    client.track("a", { anonymousId: "nope" });
+    client.track("a", { anonymousId: "nope" });
     expect(logger.lines.filter((l) => l.level === "error")).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(5 * 60_000);
-    client.track("a", {} as never);
+    client.track("a", { anonymousId: "nope" });
     expect(logger.lines.filter((l) => l.level === "error")).toHaveLength(2);
   });
 });

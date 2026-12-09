@@ -15,7 +15,8 @@ export type EventParams = Record<string, string | undefined>;
 export interface EventOperation {
   type: string;
   eventId: string;
-  anonymousId: string;
+  anonymousId?: string;
+  userId?: string;
   occurredAt?: string;
   params?: Record<string, string>;
 }
@@ -30,8 +31,21 @@ export interface IdentifyOperation {
   occurredAt?: string;
 }
 
-/** An operation ready to send: an event or an identify call. */
-export interface BuiltOperation<Op extends EventOperation | IdentifyOperation = EventOperation> {
+/** A signup as the API receives it: an identify call recorded as the person's signup. */
+export interface SignupOperation {
+  type: "signup";
+  eventId: string;
+  anonymousId: string;
+  userId?: string;
+  email?: string;
+  occurredAt?: string;
+}
+
+/** Any operation the events endpoints take. */
+export type Operation = EventOperation | IdentifyOperation | SignupOperation;
+
+/** An operation ready to send: an event, an identify call, or a signup. */
+export interface BuiltOperation<Op extends Operation = EventOperation> {
   op: Op;
   /** The operation serialized as JSON, as it goes into a request. */
   json: string;
@@ -40,10 +54,10 @@ export interface BuiltOperation<Op extends EventOperation | IdentifyOperation = 
 }
 
 export type BuiltEvent = BuiltOperation<EventOperation>;
-export type BuiltIdentify = BuiltOperation<IdentifyOperation>;
+export type BuiltIdentify = BuiltOperation<IdentifyOperation | SignupOperation>;
 
 /** A short name for logs: the event name, or `identify`. */
-export function operationLabel(op: EventOperation | IdentifyOperation): string {
+export function operationLabel(op: Operation): string {
   return "kind" in op ? op.kind : op.type;
 }
 
@@ -109,7 +123,11 @@ export function buildEvent(
   if (!isRecord(input)) details.push({ path: "options", issue: "required" });
 
   checkString(details, "type", name, LIMITS.eventNameMaxLength);
-  checkString(details, "anonymousId", options.anonymousId, 36, PATTERNS.anonymousId);
+  // anonymousId, userId, or both: the server decides, since a cookieless website needs neither.
+  if (options.anonymousId !== undefined) {
+    checkString(details, "anonymousId", options.anonymousId, 36, PATTERNS.anonymousId);
+  }
+  const userId = readUserId(details, options.userId);
 
   const eventId = readEventId(details, options.eventId, nowMs);
   const occurredAt = readOccurredAt(details, options.occurredAt);
@@ -157,11 +175,9 @@ export function buildEvent(
     };
   }
 
-  const op: EventOperation = {
-    type: name as string,
-    eventId: eventId as string,
-    anonymousId: options.anonymousId as string,
-  };
+  const op: EventOperation = { type: name as string, eventId: eventId as string };
+  if (options.anonymousId !== undefined) op.anonymousId = options.anonymousId as string;
+  if (userId !== undefined) op.userId = userId;
   if (occurredAt !== undefined) op.occurredAt = occurredAt;
   if (params !== undefined) op.params = params;
 
@@ -170,13 +186,14 @@ export function buildEvent(
 }
 
 /**
- * Builds the API operation for one identify call: a visitor ID, and a user ID, an email, or
- * both. Like `buildEvent`, it checks structure only; the server decides whether a user ID
- * looks like an email.
+ * Builds the API operation for one identify call, or a signup (`signup: true`): a visitor ID,
+ * and a user ID, an email, or both. Like `buildEvent`, it checks structure only; the server
+ * decides whether a user ID looks like an email.
  */
 export function buildIdentify(
   input: unknown,
   nowMs: number,
+  signup = false,
 ): { ok: true; operation: BuiltIdentify } | { ok: false; error: ValidationError } {
   const details: ErrorDetail[] = [];
   const options = isRecord(input) ? input : {};
@@ -191,10 +208,7 @@ export function buildIdentify(
   const hasUser = options.userId !== undefined;
   const hasEmail = options.email !== undefined;
   if (!hasUser && !hasEmail) details.push({ path: "userId", issue: "user_or_email_required" });
-  if (hasUser) {
-    const value = typeof options.userId === "string" ? options.userId.trim() : options.userId;
-    if (checkString(details, "userId", value, LIMITS.userIdMaxLength)) userId = value;
-  }
+  if (hasUser) userId = readUserId(details, options.userId);
   if (hasEmail) {
     const value = typeof options.email === "string" ? options.email.trim() : options.email;
     if (checkString(details, "email", value, LIMITS.emailMaxLength)) email = value;
@@ -203,23 +217,31 @@ export function buildIdentify(
   if (details.length > 0) {
     return {
       ok: false,
-      error: new ValidationError(`Invalid identify: ${describe(details)}.`, {
-        code: "invalid_payload",
-        details,
-        eventIds: typeof eventId === "string" ? [eventId] : [],
-      }),
+      error: new ValidationError(
+        `Invalid ${signup ? "signup" : "identify"}: ${describe(details)}.`,
+        {
+          code: "invalid_payload",
+          details,
+          eventIds: typeof eventId === "string" ? [eventId] : [],
+        },
+      ),
     };
   }
 
-  const op: IdentifyOperation = {
-    kind: "identify",
-    eventId: eventId as string,
-    anonymousId: options.anonymousId as string,
-  };
+  const op: IdentifyOperation | SignupOperation = signup
+    ? { type: "signup", eventId: eventId as string, anonymousId: options.anonymousId as string }
+    : { kind: "identify", eventId: eventId as string, anonymousId: options.anonymousId as string };
   if (userId !== undefined) op.userId = userId;
   if (email !== undefined) op.email = email;
   if (occurredAt !== undefined) op.occurredAt = occurredAt;
-  return serialize(op, "identify");
+  return serialize(op, signup ? "signup" : "identify");
+}
+
+/** A user ID, trimmed. `undefined` when it's left out or invalid (the issue is in `details`). */
+function readUserId(details: ErrorDetail[], value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = typeof value === "string" ? value.trim() : value;
+  return checkString(details, "userId", trimmed, LIMITS.userIdMaxLength) ? trimmed : undefined;
 }
 
 function readEventId(details: ErrorDetail[], value: unknown, nowMs: number): unknown {
@@ -240,7 +262,7 @@ function readOccurredAt(details: ErrorDetail[], value: unknown): string | undefi
   return undefined;
 }
 
-function serialize<Op extends EventOperation | IdentifyOperation>(
+function serialize<Op extends Operation>(
   op: Op,
   what: string,
 ): { ok: true; operation: BuiltOperation<Op> } | { ok: false; error: ValidationError } {
@@ -305,8 +327,8 @@ export function buildPaymentAttribution(
     body.visitorId = options.visitorId;
   }
   if (hasUser) {
-    const userId = typeof options.userId === "string" ? options.userId.trim() : options.userId;
-    if (checkString(details, "userId", userId, LIMITS.userIdMaxLength)) body.userId = userId;
+    const userId = readUserId(details, options.userId);
+    if (userId !== undefined) body.userId = userId;
   }
 
   if (details.length > 0) {
