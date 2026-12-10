@@ -1,0 +1,13 @@
+{
+  "name": "graytower-example-hono",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@graytower/node": "file:../.pack/graytower-node.tgz",
+    "@hono/node-server": "2.1.11",
+    "hono": "5.0.0"
+  }
+}

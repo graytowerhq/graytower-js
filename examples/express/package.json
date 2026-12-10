@@ -1,0 +1,12 @@
+{
+  "name": "graytower-example-express",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@graytower/node": "file:../.pack/graytower-node.tgz",
+    "express": "5.3.0"
+  }
+}

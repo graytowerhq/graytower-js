@@ -118,6 +118,35 @@ jobs:
       - run: pnpm build
       - run: node smoke/run.mjs ${{ matrix.runtime }}
 
+  # Each app in examples/, installed with npm from the packed SDK (npm pack), as a user would
+  # install it: the exports map and the published file list are what's tested, in a real
+  # `next build`, Express and Hono servers, and a Wrangler bundle run in workerd. Against a
+  # local mock API, so it needs no secrets. Third-party versions come from each example's
+  # committed package-lock.json.
+  examples:
+    name: Example (${{ matrix.example }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        example: [next, express, hono, worker]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @graytower/node build
+      - run: node examples/pack.mjs
+      - run: npm ci --no-audit --no-fund
+        working-directory: examples/${{ matrix.example }}
+      - run: node examples/run.mjs ${{ matrix.example }}
+
   # Checks the SDK against its own copy of the API contract, openapi/v1.json. The contract
   # tests in `test` validate requests and responses against the same file.
   contract:
@@ -218,7 +247,7 @@ jobs:
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: packages/node
@@ -237,6 +266,18 @@ jobs:
         env:
           GRAYTOWER_CI_BASE_URL: ${{ vars.GRAYTOWER_CI_BASE_URL }}
           GRAYTOWER_SERVER_EVENT_KEY: ${{ secrets.GRAYTOWER_CI_EVENT_KEY }}
+      # One event through each example, from the packed SDK, to the same CI website.
+      - name: Examples against the live API
+        working-directory: .
+        run: |
+          node examples/pack.mjs
+          for example in next express hono worker; do
+            (cd "examples/$example" && npm ci --no-audit --no-fund)
+          done
+          node examples/run.mjs --live next express hono worker
+        env:
+          GRAYTOWER_CI_BASE_URL: ${{ vars.GRAYTOWER_CI_BASE_URL }}
+          GRAYTOWER_SERVER_EVENT_KEY: ${{ secrets.GRAYTOWER_CI_EVENT_KEY }}
 
   # The one check the main ruleset requires. Add every new job to `needs`,
   # so the ruleset never has to change when the matrix grows. Jobs that depend on
@@ -244,7 +285,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [lint, test, package, runtimes, contract]
+    needs: [lint, test, package, runtimes, examples, contract]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
