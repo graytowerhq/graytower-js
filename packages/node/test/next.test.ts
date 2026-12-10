@@ -27,7 +27,7 @@ vi.mock("next/server.js", () => ({
   },
 }));
 
-const { createGraytowerNext, getGraytower } = await import("../src/next.js");
+const { createGraytowerNext, createNextProxy, getGraytower } = await import("../src/next.js");
 
 /** Runs the after() tasks, as Next does once the response is sent. */
 async function runAfter() {
@@ -156,5 +156,82 @@ describe("@graytower/node/next", () => {
     } finally {
       delete store[key];
     }
+  });
+});
+
+describe("createNextProxy()", () => {
+  const SECRET = `gtp_${"a".repeat(43)}`;
+
+  function nextProxy(options: Partial<Parameters<typeof createNextProxy>[0]> = {}) {
+    const forwarded: { url: string; headers: Record<string, string> }[] = [];
+    const logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const proxy = createNextProxy({
+      prefix: "/e",
+      secret: SECRET,
+      logger,
+      fetch: async (url, init) => {
+        forwarded.push({ url, headers: Object.fromEntries(new Headers(init.headers).entries()) });
+        return new Response("/* tracker */", {
+          headers: { "cache-control": "public, max-age=60" },
+        });
+      },
+      ...options,
+    } as Parameters<typeof createNextProxy>[0]);
+    return { proxy, forwarded, logger };
+  }
+
+  it("serves the tracker's paths under the prefix", async () => {
+    const { proxy, forwarded } = nextProxy();
+    const response = await proxy(new Request("https://example.com/e/js/script.js"));
+    expect(response?.status).toBe(200);
+    expect(await response?.text()).toBe("/* tracker */");
+    expect(forwarded[0]?.url).toBe("https://graytower.app/js/script.js");
+  });
+
+  it("resolves to undefined for everything else, so the app's proxy carries on", async () => {
+    const { proxy, forwarded } = nextProxy();
+    for (const path of ["/", "/dashboard", "/e", "/e/other", "/js/script.js", "/x/js/script.js"]) {
+      await expect(proxy(new Request(`https://example.com${path}`))).resolves.toBeUndefined();
+    }
+    expect(forwarded).toHaveLength(0);
+    expect(proxy.matches("https://example.com/e/api/collect")).toBe(true);
+    expect(proxy.matches("https://example.com/api/collect")).toBe(false);
+  });
+
+  it("accepts the prefix with or without slashes", async () => {
+    for (const prefix of ["e", "/e/", "//e"]) {
+      const { proxy } = nextProxy({ prefix });
+      expect(proxy.matches("https://example.com/e/js/stripe.js")).toBe(true);
+    }
+  });
+
+  it("forwards the visitor's IP from Vercel's x-real-ip", async () => {
+    vi.stubEnv("VERCEL", "1");
+    try {
+      const { proxy, forwarded } = nextProxy();
+      await proxy(
+        new Request("https://example.com/e/api/collect", {
+          method: "POST",
+          headers: { "x-real-ip": "203.0.113.7", "x-vercel-ip-country": "DE" },
+          body: "{}",
+        }),
+      );
+      expect(forwarded[0]?.headers).toMatchObject({
+        "x-graytower-proxy-secret": SECRET,
+        "x-graytower-client-ip": "203.0.113.7",
+        "x-graytower-client-country": "DE",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("without a prefix, serves nothing and logs once instead of throwing", async () => {
+    const { proxy, forwarded, logger } = nextProxy({ prefix: undefined as never });
+    await expect(proxy(new Request("https://example.com/js/script.js"))).resolves.toBeUndefined();
+    await expect(proxy(new Request("https://example.com/e/js/script.js"))).resolves.toBe(undefined);
+    expect(forwarded).toHaveLength(0);
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(logger.error.mock.calls[0]?.[0]).toContain("needs a prefix");
   });
 });
