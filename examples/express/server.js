@@ -1,5 +1,5 @@
 import { Graytower } from "@graytower/node";
-import { graytowerMiddleware } from "@graytower/node/express";
+import { graytowerMiddleware, graytowerProxy } from "@graytower/node/express";
 import express from "express";
 
 // One client per process. The key comes from GRAYTOWER_SERVER_EVENT_KEY.
@@ -9,6 +9,16 @@ const graytower = new Graytower({
 });
 
 const app = express();
+// Serves the tracker from this site at /_e, so fewer ad blockers stop it. Before express.json(),
+// so it forwards the body as the browser sent it. The secret comes from GRAYTOWER_PROXY_SECRET;
+// the visitor's IP is req.ip (set Express's "trust proxy" behind a load balancer).
+app.use(
+  graytowerProxy({
+    prefix: "/_e",
+    // Only for this example's CI. Leave it out in your app.
+    baseUrl: process.env.GRAYTOWER_BASE_URL,
+  }),
+);
 app.use(express.json());
 // Adds req.graytower: the client's methods, with the visitor ID read from the _gt_id cookie.
 app.use(graytowerMiddleware(graytower));

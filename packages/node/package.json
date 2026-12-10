@@ -257,25 +257,40 @@
       "gzip": true
     },
     {
-      "name": "Express middleware, @graytower/node/express (minified + gzipped)",
+      "name": "Express middleware and proxy, @graytower/node/express (minified + gzipped)",
       "path": "dist/express.js",
       "import": "*",
-      "limit": "2 KB",
-      "gzip": true
+      "limit": "2.5 KB",
+      "gzip": true,
+      "ignore": [
+        "@graytower/node",
+        "fastify",
+        "hono"
+      ]
     },
     {
-      "name": "Hono middleware, @graytower/node/hono (minified + gzipped)",
+      "name": "Hono middleware and proxy, @graytower/node/hono (minified + gzipped)",
       "path": "dist/hono.js",
       "import": "*",
-      "limit": "2 KB",
-      "gzip": true
+      "limit": "2.5 KB",
+      "gzip": true,
+      "ignore": [
+        "@graytower/node",
+        "fastify",
+        "hono"
+      ]
     },
     {
-      "name": "Fastify plugin, @graytower/node/fastify (minified + gzipped)",
+      "name": "Fastify plugins (middleware and proxy), @graytower/node/fastify (minified + gzipped)",
       "path": "dist/fastify.js",
       "import": "*",
-      "limit": "2 KB",
-      "gzip": true
+      "limit": "2.5 KB",
+      "gzip": true,
+      "ignore": [
+        "@graytower/node",
+        "fastify",
+        "hono"
+      ]
     },
     {
       "name": "Next.js helpers, @graytower/node/next (minified + gzipped)",
