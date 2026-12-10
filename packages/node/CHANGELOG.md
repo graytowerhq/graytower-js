@@ -1,5 +1,23 @@
 # @graytower/node
 
+## 1.2.0
+
+### Minor Changes
+
+- 853e696: First-party proxy.
+  - New `@graytower/node/proxy` (about 2.3 KB): `createProxy()` returns one Web-standard handler that serves the Graytower tracker from your own domain, for Cloudflare Workers, Vercel, Netlify, Next.js route handlers, and any runtime with `fetch`.
+  - It forwards only the tracker's paths (`<prefix>/js/*.js`, `<prefix>/api/collect`, `<prefix>/api/stripe/attribution`), with the website's proxy secret (`GRAYTOWER_PROXY_SECRET`, `gtp_…`) and the visitor's IP and location from the platform: `CF-Connecting-IP` and `request.cf` on Workers, `x-real-ip` and the `x-vercel-ip-*` headers on Vercel, Netlify's header on Netlify. Elsewhere, pass `{ clientIp }`. Headers the browser sends are never trusted.
+  - Cookies and authorization headers are never forwarded; scripts keep Graytower's caching, and the collector's answers are never cached.
+  - It never throws: a missing or refused secret is logged, the scripts are still served, and an unreachable Graytower answers 502.
+- 548308d: First-party proxy for Next.js `proxy.ts`.
+  - New `createNextProxy({ prefix })` in `@graytower/node/next`: serves the tracker from your own domain in `proxy.ts` (`middleware.ts` before Next.js 16). It answers the tracker's paths under the prefix and resolves to `undefined` for everything else, so your own proxy logic carries on: `return (await graytower(request)) ?? NextResponse.next()`.
+  - Built on `@graytower/node/proxy`, which it imports from the package, so the app shares one copy. On Vercel, the visitor's IP and location come from the platform; elsewhere, pass `clientIp`.
+  - Without a prefix it serves nothing and logs an error once, instead of taking over other paths.
+
+### Patch Changes
+
+- 48f2240: Fix `next build` failing for apps that import `@graytower/node/next` in a route handler ("Could not parse module … app-router-context.js"). The helpers no longer import `next/navigation`; they still let Next's own errors (dynamic rendering, prerender bailouts) through, and still don't throw outside a request.
+
 ## 1.1.0
 
 ### Minor Changes
