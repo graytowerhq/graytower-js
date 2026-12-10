@@ -5,14 +5,17 @@ import { defineConfig } from "tsup";
 const { version } = JSON.parse(readFileSync("./package.json", "utf8")) as { version: string };
 
 /**
- * `@graytower/node/next` imports the client from `./index.js` and the proxy from `./proxy.js` in
- * the source (so it type-checks and tests without a build), but the build imports them from the
- * package: `@graytower/node` and `@graytower/node/proxy`. The app and the helpers then share one
- * copy of each, and the bundler picks the Node or the Edge entry.
+ * Some entries import the client (`./index.js`) or the proxy (`./proxy.js`) from the source, so
+ * they type-check and test without a build, but the build imports them from the package:
+ * `@graytower/node` and `@graytower/node/proxy`. The app and the helpers then share one copy of
+ * each, and the bundler picks the Node or the Edge entry.
  */
-const fromPackage: Record<string, string> = {
-  "./index.js": "@graytower/node",
-  "./proxy.js": "@graytower/node/proxy",
+const fromPackage: Record<string, { target: string; importers: string[] }> = {
+  "./index.js": { target: "@graytower/node", importers: ["next.ts"] },
+  "./proxy.js": {
+    target: "@graytower/node/proxy",
+    importers: ["next.ts", "express.ts", "hono.ts", "fastify.ts"],
+  },
 };
 const clientFromPackage = {
   name: "client-from-package",
@@ -26,9 +29,9 @@ const clientFromPackage = {
     ): void;
   }) {
     build.onResolve({ filter: /^\.\/(index|proxy)\.js$/ }, (args) => {
-      const target = fromPackage[args.path];
-      return basename(args.importer) === "next.ts" && target
-        ? { path: target, external: true }
+      const entry = fromPackage[args.path];
+      return entry?.importers.includes(basename(args.importer))
+        ? { path: entry.target, external: true }
         : undefined;
     });
   },

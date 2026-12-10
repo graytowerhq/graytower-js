@@ -112,3 +112,18 @@ const handled: boolean = nextProxyHelper.matches("/_e/js/script.js");
 void handled;
 // @ts-expect-error the prefix is required
 createNextProxy({});
+
+// The proxy adapters, against the frameworks' real types.
+import { graytowerProxy as expressGraytowerProxy } from "@graytower/node/express";
+import { graytowerProxyPlugin } from "@graytower/node/fastify";
+import { graytowerProxy as honoGraytowerProxy } from "@graytower/node/hono";
+
+expressApp.use(expressGraytowerProxy({ prefix: "/_e" }));
+expressApp.use("/_e", expressGraytowerProxy({ clientIp: (req) => req.ip }));
+honoApp.use(honoGraytowerProxy({ prefix: "/_e" }));
+workerApp.use(honoGraytowerProxy<WorkerEnv>({ clientIp: (c) => c.req.header("x-ip") }));
+void fastifyApp.register(
+  graytowerProxyPlugin({ prefix: "/_e", clientIp: (request) => request.ip }),
+);
+// @ts-expect-error the Fastify plugin needs a prefix: it registers routes
+graytowerProxyPlugin({});

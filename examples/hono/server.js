@@ -1,5 +1,5 @@
 import { Graytower } from "@graytower/node";
-import { graytowerMiddleware } from "@graytower/node/hono";
+import { graytowerMiddleware, graytowerProxy } from "@graytower/node/hono";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 
@@ -9,8 +9,18 @@ const graytower = new Graytower({
   baseUrl: process.env.GRAYTOWER_BASE_URL,
 });
 
-// Sets c.get("graytower"): the client's methods, with the visitor ID read from the _gt_id cookie.
-const app = new Hono().use(graytowerMiddleware(graytower));
+const app = new Hono()
+  // Serves the tracker from this site at /_e, so fewer ad blockers stop it. The secret comes from
+  // GRAYTOWER_PROXY_SECRET; the visitor's IP is the connection's address.
+  .use(
+    graytowerProxy({
+      prefix: "/_e",
+      // Only for this example's CI. Leave it out in your app.
+      baseUrl: process.env.GRAYTOWER_BASE_URL,
+    }),
+  )
+  // Sets c.get("graytower"): the client's methods, with the visitor ID read from the _gt_id cookie.
+  .use(graytowerMiddleware(graytower));
 
 /** Upgrades the visitor's plan, and tells Graytower: one event queued, one sent for its answer. */
 app.post("/api/upgrade", async (c) => {

@@ -113,7 +113,7 @@ export async function createAccount(form: FormData) {
 
 ## Express, Hono, and Fastify
 
-The middleware gives each request a Graytower helper with the visitor ID already read from the cookie: `track()`, `send()`, `identify()`, `signup()`, and `crossDomainUrl()`, with `anonymousId` filled in. Pass your own client; each import adds about 1.3 KB.
+The middleware gives each request a Graytower helper with the visitor ID already read from the cookie: `track()`, `send()`, `identify()`, `signup()`, and `crossDomainUrl()`, with `anonymousId` filled in. Pass your own client; each import adds 1.4 to 2 KB. The same imports have the [first-party proxy](#first-party-proxy) adapters.
 
 ```ts
 // Express
@@ -181,6 +181,22 @@ export const config = { matcher: ["/_e/:path*"] };
 ```
 
 `createNextProxy()` answers the tracker's paths under the prefix and resolves to `undefined` for everything else, so your own proxy logic carries on after it. Its prefix is required, and the `matcher` has to be written out as a literal (Next.js reads it at build time). If you'd rather not use `proxy.ts`, a catch-all route handler works too: `export { proxy as GET, proxy as HEAD, proxy as POST, proxy as OPTIONS }` in `app/e/[...path]/route.ts`, with `proxy = createProxy({ prefix: "/e" })`.
+
+```ts
+// Express: before express.json(), so it forwards the body as the browser sent it
+import { graytowerProxy } from "@graytower/node/express";
+app.use(graytowerProxy({ prefix: "/_e" }));
+
+// Hono: before anything that reads the body
+import { graytowerProxy } from "@graytower/node/hono";
+app.use(graytowerProxy({ prefix: "/_e" }));
+
+// Fastify: adds routes for the tracker's paths only, with its own body parser
+import { graytowerProxyPlugin } from "@graytower/node/fastify";
+await app.register(graytowerProxyPlugin({ prefix: "/_e" }));
+```
+
+The adapters pass everything that isn't the tracker on to your app. For the visitor's IP, Express and Fastify use `req.ip` and `request.ip`: the socket address, or, if you've set Express's `trust proxy` or Fastify's `trustProxy`, the address your load balancer reports. Hono uses the connection's address on Node.js, Bun, and Deno, and the platform's own header on Workers, Vercel, and Netlify. Each takes a `clientIp` option to read it yourself.
 
 Then load the tracker from the prefix, `<script defer src="/_e/js/script.js" …>`, with the rest of the snippet unchanged. The script sends its events next to itself, to `/_e/api/collect`.
 
@@ -512,13 +528,13 @@ Every runtime above runs in CI on each change.
 | `@graytower/node` (Edge and Workers) | 9.4 KB               |
 | `@graytower/node/visitor`            | 0.9 KB               |
 | `@graytower/node/stripe`             | 0.6 KB               |
-| `@graytower/node/express`            | 1.3 KB               |
-| `@graytower/node/hono`               | 1.3 KB               |
-| `@graytower/node/fastify`            | 1.3 KB               |
+| `@graytower/node/express`            | 2.0 KB               |
+| `@graytower/node/hono`               | 1.4 KB               |
+| `@graytower/node/fastify`            | 1.9 KB               |
 | `@graytower/node/next`               | 1.6 KB               |
 | `@graytower/node/proxy`              | 2.3 KB               |
 
-No runtime dependencies. Each entry has a size budget that CI enforces: 10 KB for the client, 1 KB for the visitor and Stripe helpers, 2 KB for the framework helpers, 2.5 KB for the proxy.
+No runtime dependencies. Each entry has a size budget that CI enforces: 10 KB for the client, 1 KB for the visitor and Stripe helpers, 2 KB for the Next.js helpers, 2.5 KB for the Express, Hono, and Fastify entries and for the proxy. The framework entries share the proxy, which isn't counted twice.
 
 Loading the package takes about 5 ms and `new Graytower()` about 1 ms (Node 24, median of 25 cold processes, ESM and CommonJS alike). The constructor sends nothing and opens no connection; the first request goes out with the first event. To measure it on your own machine, run `pnpm cold-start` in `packages/node` of the [repository](https://github.com/graytowerhq/graytower-js).
 

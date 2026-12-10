@@ -149,7 +149,8 @@ const examples = {
     const server = startServer(next, ["start", "-p", String(port)], { cwd, env });
     await waitForHttp(`http://localhost:${port}/`, server);
     return {
-      proxy: { trustedIp: false },
+      // Off Vercel, Next.js has no visitor IP it can trust.
+      proxy: { ip: undefined },
       request: (path, init) => fetch(`http://localhost:${port}${path}`, init),
       stop: server.stop,
       output: server.output,
@@ -175,7 +176,7 @@ const examples = {
       }),
     );
     return {
-      proxy: { trustedIp: true },
+      proxy: { ip: ["203.0.113.7"], country: "DE" },
       // Cloudflare sets CF-Connecting-IP and request.cf on every request; Miniflare doesn't.
       request: (path, init = {}) =>
         mf.dispatchFetch(`http://example.test${path}`, {
@@ -195,7 +196,8 @@ async function nodeServer(name, env) {
   const server = startServer(join(cwd, "server.js"), [], { cwd, env: { ...env, PORT: port } });
   await waitForHttp(`http://localhost:${port}/`, server);
   return {
-    proxy: undefined,
+    // The socket address: the check connects from this machine.
+    proxy: { ip: ["127.0.0.1", "::1", "::ffff:127.0.0.1"] },
     request: (path, init) => fetch(`http://localhost:${port}${path}`, init),
     stop: server.stop,
     output: server.output,
@@ -261,16 +263,16 @@ async function checkExample(app, mock, expect) {
   );
   const sent = mock.received.collect.at(-1);
   expect("cookies stay on the site", sent && sent.headers.cookie === undefined, sent?.headers);
-  if (app.proxy.trustedIp) {
+  if (app.proxy.ip) {
     expect(
-      "the secret and the platform's visitor IP are forwarded",
+      "the secret and the trusted visitor IP are forwarded, not the browser's",
       sent?.headers["x-graytower-proxy-secret"] === PROXY_SECRET &&
-        sent?.headers["x-graytower-client-ip"] === "203.0.113.7" &&
-        sent?.headers["x-graytower-client-country"] === "DE",
+        app.proxy.ip.includes(sent?.headers["x-graytower-client-ip"]) &&
+        (app.proxy.country === undefined ||
+          sent?.headers["x-graytower-client-country"] === app.proxy.country),
       sent?.headers,
     );
   } else {
-    // Off Vercel, Next.js has no visitor IP it can trust, so nothing claims to be one.
     expect(
       "no visitor IP is invented, and the browser's is ignored",
       sent?.headers["x-graytower-client-ip"] === undefined,

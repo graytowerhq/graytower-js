@@ -6,13 +6,13 @@ app with nothing Graytower-specific beyond the SDK.
 | Example                | What it shows                                                                                  |
 | ---------------------- | ---------------------------------------------------------------------------------------------- |
 | [`next`](./next)       | Next.js 16: `track()` and `send()` in a route handler, and the first-party proxy in `proxy.ts` |
-| [`express`](./express) | Express 5: `graytowerMiddleware()` and `req.graytower`                                         |
-| [`hono`](./hono)       | Hono on Node.js: `graytowerMiddleware()` and `c.get("graytower")`                              |
+| [`express`](./express) | Express 5: `graytowerMiddleware()` and `req.graytower`, and the first-party proxy              |
+| [`hono`](./hono)       | Hono on Node.js: `graytowerMiddleware()` and `c.get("graytower")`, and the first-party proxy   |
 | [`worker`](./worker)   | Cloudflare Worker: a client per request with `ctx`, and the first-party proxy                  |
 
 Each has `POST /api/upgrade`, which queues one event and sends another for the API's answer, for
-the visitor in the `_gt_id` cookie. The Next.js and Worker examples also serve the tracker from
-their own domain at `/_e` (see [First-party proxy](../packages/node/README.md#first-party-proxy)).
+the visitor in the `_gt_id` cookie. All four also serve the tracker from their own domain at
+`/_e` (see [First-party proxy](../packages/node/README.md#first-party-proxy)).
 
 ## Environment
 
@@ -42,8 +42,8 @@ node examples/run.mjs next express hono worker
 servers; the Worker bundled by `wrangler deploy --dry-run` and run in workerd through Miniflare),
 then checks it against a local mock of the Graytower API: the events arrive for the cookie's
 visitor, and the proxy serves the tracker, forwards the collector request without cookies, and
-forwards the visitor's IP only where the platform provides one. With `--live`, it runs against a
-real Graytower deployment instead (`GRAYTOWER_CI_BASE_URL`, and a `gtt_` key in
+forwards a visitor IP only from a trusted source (the socket, or Cloudflare), never the
+browser's. With `--live`, it runs against a real Graytower deployment instead (`GRAYTOWER_CI_BASE_URL`, and a `gtt_` key in
 `GRAYTOWER_SERVER_EVENT_KEY`), as the integration job does.
 
 `pack.mjs` leaves the tarball's integrity hash out of the lockfiles, because it changes with every
