@@ -168,12 +168,19 @@ export default {
 ```
 
 ```ts
-// Next.js on Vercel: app/e/[...path]/route.ts
-import { createProxy } from "@graytower/node/proxy";
+// Next.js: proxy.ts (middleware.ts before Next.js 16)
+import { NextResponse, type NextRequest } from "next/server";
+import { createNextProxy } from "@graytower/node/next";
 
-const proxy = createProxy({ prefix: "/e" }); // reads GRAYTOWER_PROXY_SECRET
-export { proxy as GET, proxy as HEAD, proxy as POST, proxy as OPTIONS };
+const graytower = createNextProxy({ prefix: "/_e" }); // reads GRAYTOWER_PROXY_SECRET
+
+export async function proxy(request: NextRequest) {
+  return (await graytower(request)) ?? NextResponse.next();
+}
+export const config = { matcher: ["/_e/:path*"] };
 ```
+
+`createNextProxy()` answers the tracker's paths under the prefix and resolves to `undefined` for everything else, so your own proxy logic carries on after it. Its prefix is required, and the `matcher` has to be written out as a literal (Next.js reads it at build time). If you'd rather not use `proxy.ts`, a catch-all route handler works too: `export { proxy as GET, proxy as HEAD, proxy as POST, proxy as OPTIONS }` in `app/e/[...path]/route.ts`, with `proxy = createProxy({ prefix: "/e" })`.
 
 Then load the tracker from the prefix, `<script defer src="/_e/js/script.js" …>`, with the rest of the snippet unchanged. The script sends its events next to itself, to `/_e/api/collect`.
 
@@ -182,7 +189,7 @@ Then load the tracker from the prefix, `<script defer src="/_e/js/script.js" …
 - **Only the tracker's paths are forwarded:** `<prefix>/js/script.js`, `script.cookieless.js` and `stripe.js`, and `<prefix>/api/collect` and `/api/stripe/attribution`. Anything else under the prefix gets a 404. Cookies and authorization headers never leave your server.
 - **Caching:** the scripts keep Graytower's caching headers, and the collector's answers are never cached.
 - **It never throws:** without a secret it logs an error and still serves the scripts, and if Graytower can't be reached it answers 502. When Graytower doesn't accept the secret (revoked, or from another website), it logs a warning, and **Developer settings** shows one too.
-- **Pick a neutral prefix.** Blockers look for paths like `analytics`, `stats`, `track`, and `graytower`. In Next.js, a folder whose name starts with `_` isn't a route, so use a name such as `e`.
+- **Pick a neutral prefix.** Blockers look for paths like `analytics`, `stats`, `track`, and `graytower`. With a Next.js route handler, a folder whose name starts with `_` isn't a route, so use a name such as `e` there; `proxy.ts` runs before routing and has no such limit.
 - Each tracker request runs your server or function once; check your platform's pricing. Cloudflare Workers' free plan includes 100,000 requests a day.
 - A proxy narrows the gap with ad blockers; it doesn't close it.
 

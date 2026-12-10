@@ -94,3 +94,21 @@ async function serverAction() {
   await lazy.send("logged_in");
 }
 void serverAction;
+
+// Next.js proxy.ts: createNextProxy() composes with NextResponse.next(). Next's own types need
+// @types/react, so its proxy type is copied here (next/server: NextProxy); the real-app check
+// type-checks the same file against Next itself.
+import { createNextProxy } from "@graytower/node/next";
+
+// biome-ignore lint/suspicious/noConfusingVoidType: copied from Next's own NextMiddlewareResult.
+type NextProxyResult = Response | null | undefined | void;
+type NextProxyLike = (request: Request) => NextProxyResult | Promise<NextProxyResult>;
+declare const nextResponseNext: () => Response;
+
+const nextProxyHelper = createNextProxy({ prefix: "/_e", clientIp: (r) => r.headers.get("x-ip") });
+export const proxy: NextProxyLike = async (request) =>
+  (await nextProxyHelper(request)) ?? nextResponseNext();
+const handled: boolean = nextProxyHelper.matches("/_e/js/script.js");
+void handled;
+// @ts-expect-error the prefix is required
+createNextProxy({});

@@ -36,6 +36,8 @@ import type { EventParams } from "./core/validate.js";
 // The build points this at the package itself ("@graytower/node"), so the app and these helpers
 // share one copy of the client, resolved for the right runtime (Node or Edge).
 import { Graytower } from "./index.js";
+// Likewise "@graytower/node/proxy" in the build.
+import { createProxy, type ProxyOptions } from "./proxy.js";
 
 export type { RequestEventOptions, RequestIdentifyInput } from "./core/request.js";
 
@@ -177,6 +179,66 @@ export const identify: GraytowerNext["identify"] = shared.identify;
 export const signup: GraytowerNext["signup"] = shared.signup;
 /** A link to another of the website's root domains that keeps the current visitor. */
 export const crossDomainUrl: GraytowerNext["crossDomainUrl"] = shared.crossDomainUrl;
+
+/** Options for `createNextProxy()`: those of `createProxy()`, with the prefix required. */
+export interface NextProxyOptions extends ProxyOptions {
+  /**
+   * The path the tracker is served under, such as `"/e"`. Required: the proxy sees every request
+   * your `matcher` sends it, and serves only the tracker's paths under this prefix. With a
+   * `basePath`, include it (`"/docs/e"`). Pick a neutral name: avoid `analytics`, `stats`,
+   * `track`, and `graytower`.
+   */
+  prefix: string;
+}
+
+/**
+ * The first-party proxy for `proxy.ts` (Next.js 16; `middleware.ts` before). It answers the
+ * tracker's paths under the prefix and resolves to `undefined` for everything else, so your own
+ * proxy logic carries on:
+ *
+ * ```ts
+ * // proxy.ts
+ * import { NextResponse, type NextRequest } from "next/server";
+ * import { createNextProxy } from "@graytower/node/next";
+ *
+ * const graytower = createNextProxy({ prefix: "/e" }); // reads GRAYTOWER_PROXY_SECRET
+ *
+ * export async function proxy(request: NextRequest) {
+ *   return (await graytower(request)) ?? NextResponse.next();
+ * }
+ * export const config = { matcher: ["/e/:path*"] };
+ * ```
+ *
+ * On Vercel, the visitor's IP and location come from the platform. Elsewhere (`next start`
+ * behind your own load balancer), pass `clientIp` to read the IP from a header you trust.
+ * Never throws.
+ */
+export function createNextProxy(options: NextProxyOptions): ((
+  request: Request,
+) => Promise<Response | undefined>) & {
+  matches(request: Request | URL | string): boolean;
+} {
+  const prefix =
+    typeof options?.prefix === "string" ? options.prefix.replace(/^\/+|\/+$/g, "") : "";
+  const proxy = createProxy({ ...options, prefix });
+  const logger = options?.logger ?? console;
+  let warned = false;
+  const matches = (request: Request | URL | string) => prefix !== "" && proxy.matches(request);
+  return Object.assign(
+    async (request: Request) => {
+      if (!prefix && !warned) {
+        warned = true;
+        try {
+          logger.error(
+            '[graytower] createNextProxy() needs a prefix, such as { prefix: "/e" }: the tracker isn\'t served until it has one.',
+          );
+        } catch {}
+      }
+      return matches(request) ? proxy(request) : undefined;
+    },
+    { matches },
+  );
+}
 
 /**
  * Next's error for `cookies()` outside a request (scripts, cron jobs, `instrumentation.ts`).
