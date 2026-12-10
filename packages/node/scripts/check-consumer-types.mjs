@@ -62,6 +62,7 @@ try {
                     "@graytower/node/express": [join(root, "dist/express.d.cts")],
                     "@graytower/node/hono": [join(root, "dist/hono.d.cts")],
                     "@graytower/node/fastify": [join(root, "dist/fastify.d.cts")],
+                    "@graytower/node/proxy": [join(root, "dist/proxy.d.cts")],
                   }
                 : undefined,
           },

@@ -152,6 +152,40 @@ app.post("/login", async (request) => {
 - The middleware never throws and always passes the request on. `track()`, `identify()`, and `signup()` behave as on the client: queued, never throwing.
 - Typings: Fastify 5 and Hono 5 need a newer TypeScript than the SDK's 5.0 minimum. Use the version your framework asks for.
 
+## First-party proxy
+
+Serve the Graytower tracker from your own domain, through your own server, so fewer ad blockers stop it. `@graytower/node/proxy` is one Web-standard handler, `(request) => Response`:
+
+```ts
+// A Cloudflare Worker on your domain, routed at example.com/_e/*
+import { createProxy } from "@graytower/node/proxy";
+
+export default {
+  fetch(request, env) {
+    return createProxy({ secret: env.GRAYTOWER_PROXY_SECRET, prefix: "/_e" })(request);
+  },
+};
+```
+
+```ts
+// Next.js on Vercel: app/e/[...path]/route.ts
+import { createProxy } from "@graytower/node/proxy";
+
+const proxy = createProxy({ prefix: "/e" }); // reads GRAYTOWER_PROXY_SECRET
+export { proxy as GET, proxy as HEAD, proxy as POST, proxy as OPTIONS };
+```
+
+Then load the tracker from the prefix, `<script defer src="/_e/js/script.js" …>`, with the rest of the snippet unchanged. The script sends its events next to itself, to `/_e/api/collect`.
+
+- **The proxy secret** (`gtp_…`, in **Developer settings**) tells Graytower to trust the visitor's IP and location that the proxy forwards. Without it, every visitor is counted at your server's IP and location, and Graytower may filter the traffic as coming from a hosting network. Keep it on the server, like an API key. A website has up to two, so you can rotate without downtime.
+- **The visitor's IP comes from your platform, never from a header the browser sent:** `CF-Connecting-IP` on Cloudflare Workers, `x-real-ip` on Vercel, Netlify's own header on Netlify. The location comes from the platform too, when it has one. Anywhere else, pass the IP from a source you trust, such as the socket address: `proxy(request, { clientIp })`. Without one, the handler logs an error and forwards requests without the IP.
+- **Only the tracker's paths are forwarded:** `<prefix>/js/script.js`, `script.cookieless.js` and `stripe.js`, and `<prefix>/api/collect` and `/api/stripe/attribution`. Anything else under the prefix gets a 404. Cookies and authorization headers never leave your server.
+- **Caching:** the scripts keep Graytower's caching headers, and the collector's answers are never cached.
+- **It never throws:** without a secret it logs an error and still serves the scripts, and if Graytower can't be reached it answers 502. When Graytower doesn't accept the secret (revoked, or from another website), it logs a warning, and **Developer settings** shows one too.
+- **Pick a neutral prefix.** Blockers look for paths like `analytics`, `stats`, `track`, and `graytower`. In Next.js, a folder whose name starts with `_` isn't a route, so use a name such as `e`.
+- Each tracker request runs your server or function once; check your platform's pricing. Cloudflare Workers' free plan includes 100,000 requests a day.
+- A proxy narrows the gap with ad blockers; it doesn't close it.
+
 ## `track()` or `send()`
 
 |                   | `track()`                                  | `send()`                                           |
@@ -475,8 +509,9 @@ Every runtime above runs in CI on each change.
 | `@graytower/node/hono`               | 1.3 KB               |
 | `@graytower/node/fastify`            | 1.3 KB               |
 | `@graytower/node/next`               | 1.6 KB               |
+| `@graytower/node/proxy`              | 2.3 KB               |
 
-No runtime dependencies. Each entry has a size budget that CI enforces: 10 KB for the client, 1 KB for the visitor and Stripe helpers, 2 KB for the framework helpers.
+No runtime dependencies. Each entry has a size budget that CI enforces: 10 KB for the client, 1 KB for the visitor and Stripe helpers, 2 KB for the framework helpers, 2.5 KB for the proxy.
 
 Loading the package takes about 5 ms and `new Graytower()` about 1 ms (Node 24, median of 25 cold processes, ESM and CommonJS alike). The constructor sends nothing and opens no connection; the first request goes out with the first event. To measure it on your own machine, run `pnpm cold-start` in `packages/node` of the [repository](https://github.com/graytowerhq/graytower-js).
 

@@ -230,3 +230,28 @@ checkoutMetadata({ userId: 42 });
 // Passed directly, without a spread, as Stripe's `metadata?: MetadataParam | ""`.
 declare const createSession: (params: { metadata?: StripeMetadataParam | "" }) => void;
 createSession({ metadata: checkoutMetadata({ userId: "user_42" }) });
+
+// @graytower/node/proxy: one Web-standard handler.
+import { createProxy, PROXY_PATHS, type ProxyHandler } from "@graytower/node/proxy";
+
+const proxy: ProxyHandler = createProxy({ prefix: "/_e", clientIp: (r) => r.headers.get("x-ip") });
+const proxied: Promise<Response> = proxy(webRequest, {
+  clientIp: "203.0.113.7",
+  geo: { country: "DE" },
+});
+void proxied;
+const isTracker: boolean = proxy.matches("/_e/js/script.js");
+void isTracker;
+void PROXY_PATHS["/api/collect"]?.cacheable;
+// A Next.js route handler export: Next passes its context ({ params }) as the second argument.
+type RouteHandler = (
+  request: Request,
+  context: { params: Promise<{ path: string[] }> },
+) => Promise<Response>;
+const asRoute: RouteHandler = proxy;
+void asRoute;
+proxy(webRequest, { params: Promise.resolve({}) });
+// @ts-expect-error clientIp is a string
+proxy(webRequest, { clientIp: 42 });
+// @ts-expect-error the secret is a string
+createProxy({ secret: 42 });

@@ -38,6 +38,7 @@ export default defineConfig({
     hono: "src/hono.ts",
     fastify: "src/fastify.ts",
     next: "src/next.ts",
+    proxy: "src/proxy.ts",
   },
   format: ["esm", "cjs"],
   dts: true,

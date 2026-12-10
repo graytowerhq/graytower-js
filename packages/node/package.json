@@ -24,7 +24,9 @@
     "hono",
     "fastify",
     "middleware",
-    "nextjs"
+    "nextjs",
+    "proxy",
+    "ad-blockers"
   ],
   "type": "module",
   "sideEffects": false,
@@ -131,6 +133,16 @@
         "default": "./dist/next.cjs"
       }
     },
+    "./proxy": {
+      "import": {
+        "types": "./dist/proxy.d.ts",
+        "default": "./dist/proxy.js"
+      },
+      "require": {
+        "types": "./dist/proxy.d.cts",
+        "default": "./dist/proxy.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -152,6 +164,9 @@
       ],
       "next": [
         "./dist/next.d.cts"
+      ],
+      "proxy": [
+        "./dist/proxy.d.cts"
       ]
     }
   },
@@ -272,6 +287,13 @@
         "@graytower/node",
         "next"
       ]
+    },
+    {
+      "name": "First-party proxy, @graytower/node/proxy (minified + gzipped)",
+      "path": "dist/proxy.js",
+      "import": "*",
+      "limit": "2.5 KB",
+      "gzip": true
     }
   ]
 }
