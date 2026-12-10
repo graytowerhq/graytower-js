@@ -26,12 +26,6 @@ vi.mock("next/server.js", () => ({
     next.tasks.push(task);
   },
 }));
-vi.mock("next/navigation.js", () => ({
-  // Next's control-flow errors carry a `digest`; unstable_rethrow throws them again.
-  unstable_rethrow: (error: unknown) => {
-    if (error && typeof error === "object" && "digest" in error) throw error;
-  },
-}));
 
 const { createGraytowerNext, getGraytower } = await import("../src/next.js");
 
@@ -103,7 +97,10 @@ describe("@graytower/node/next", () => {
   });
 
   it("works outside a request: no visitor, no after(), and nothing thrown", async () => {
-    next.cookies = new Error("`cookies` was called outside a request scope.");
+    // Next 16's own message.
+    next.cookies = new Error(
+      "`cookies` was called outside a request scope. Read more: https://nextjs.org/docs/messages/next-dynamic-api-wrong-context",
+    );
     next.outsideRequest = true;
     const { client, api } = setup();
     const graytower = createGraytowerNext(client);
@@ -115,13 +112,24 @@ describe("@graytower/node/next", () => {
     ]);
   });
 
-  it("lets Next's own control-flow errors through", async () => {
+  it("recognizes the out-of-request error by its docs link too", async () => {
+    next.cookies = new Error("See https://nextjs.org/docs/messages/next-dynamic-api-wrong-context");
+    const graytower = createGraytowerNext(setup().client);
+    await expect(graytower.visitorId()).resolves.toBeUndefined();
+  });
+
+  it("lets every other error through: Next's control flow, and anything else", async () => {
+    const graytower = createGraytowerNext(setup().client);
     const dynamic = Object.assign(new Error("Dynamic server usage"), {
       digest: "DYNAMIC_SERVER_USAGE",
     });
-    next.cookies = dynamic;
-    const graytower = createGraytowerNext(setup().client);
-    await expect(graytower.track("x")).rejects.toBe(dynamic);
+    const postpone = Object.assign(new Error("postponed"), {
+      $$typeof: Symbol.for("react.postpone"),
+    });
+    for (const error of [dynamic, postpone, new Error("cookies() inside 'use cache'")]) {
+      next.cookies = error;
+      await expect(graytower.track("x")).rejects.toBe(error);
+    }
   });
 
   it("creates the client from a function on first use", async () => {

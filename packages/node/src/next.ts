@@ -21,7 +21,6 @@
 // With ".js": Next has no "exports" map, and Node loads this file natively when an app lists the
 // package in serverExternalPackages. Next's bundler resolves both forms to the same module.
 import { cookies } from "next/headers.js";
-import { unstable_rethrow } from "next/navigation.js";
 import { after } from "next/server.js";
 import type {
   EventMap,
@@ -118,8 +117,9 @@ export function createGraytowerNext<Events extends EventMap = Record<string, Eve
     try {
       store = await cookies();
     } catch (error) {
-      // Next's own control flow (dynamic rendering, redirect()) must reach Next.
-      unstable_rethrow(error);
+      // Only "called outside a request scope" is ours to handle: everything else, Next's own
+      // control flow included (dynamic rendering, prerender bailouts), must reach Next.
+      if (!outsideRequest(error)) throw error;
     }
     return requestScope(get, undefined, store);
   };
@@ -177,3 +177,15 @@ export const identify: GraytowerNext["identify"] = shared.identify;
 export const signup: GraytowerNext["signup"] = shared.signup;
 /** A link to another of the website's root domains that keeps the current visitor. */
 export const crossDomainUrl: GraytowerNext["crossDomainUrl"] = shared.crossDomainUrl;
+
+/**
+ * Next's error for `cookies()` outside a request (scripts, cron jobs, `instrumentation.ts`).
+ * Matched by its message, as Next exposes no check for it; `next/navigation`'s
+ * `unstable_rethrow` can't be used here, as importing it breaks route handlers' builds.
+ */
+function outsideRequest(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : "";
+  return (
+    message.includes("outside a request scope") || message.includes("dynamic-api-wrong-context")
+  );
+}
