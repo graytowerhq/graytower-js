@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { proxyCollectInit } from "./helpers.mjs";
 import { startMockApi } from "./server.mjs";
 
 const run = promisify(execFile);
@@ -46,10 +47,19 @@ const runtimes = {
             import * as sdk from "./edge.js";
             import * as visitor from "./visitor.js";
             import * as stripe from "./stripe.js";
+            import * as proxyModule from "./proxy.js";
             import { runScenario } from "./scenario.mjs";
-            import { checkStripe, checkVisitor } from "./helpers.mjs";
+            import { checkProxy, checkStripe, checkVisitor } from "./helpers.mjs";
             export default {
               async fetch(request, env, ctx) {
+                if (new URL(request.url).pathname.startsWith("/_e/")) {
+                  try {
+                    // No info: the proxy must find the IP and geo on Workers by itself.
+                    return Response.json({ headers: await checkProxy(proxyModule, request) });
+                  } catch (error) {
+                    return Response.json({ error: String(error && error.stack || error) });
+                  }
+                }
                 if (new URL(request.url).pathname === "/scenario") {
                   try {
                     checkVisitor(visitor);
@@ -93,6 +103,11 @@ const runtimes = {
         },
         {
           type: "ESModule",
+          path: "proxy.js",
+          contents: readFileSync(join(dist, "proxy.js"), "utf8"),
+        },
+        {
+          type: "ESModule",
           path: "helpers.mjs",
           contents: readFileSync(join(here, "helpers.mjs"), "utf8"),
         },
@@ -102,6 +117,21 @@ const runtimes = {
     try {
       const scenario = await (await mf.dispatchFetch("http://worker/scenario")).json();
       if (!scenario.ids) throw new Error(`Scenario failed in workerd: ${JSON.stringify(scenario)}`);
+      const proxied = await (
+        await mf.dispatchFetch("http://worker/_e/api/collect", {
+          ...proxyCollectInit(),
+          headers: { ...proxyCollectInit().headers, "cf-connecting-ip": "203.0.113.7" },
+          // Miniflare passes cf to workerd in a header, which mangles non-ASCII text, so the city
+          // here is ASCII; encoding "São Paulo" is covered by the unit tests.
+          cf: { country: "BR", regionCode: "SP", city: "Rio Claro" },
+        })
+      ).json();
+      expectProxied(proxied, "workerd", {
+        "x-graytower-client-ip": "203.0.113.7",
+        "x-graytower-client-country": "BR",
+        "x-graytower-client-region": "SP",
+        "x-graytower-client-city": "Rio%20Claro",
+      });
       const responses = await Promise.all(
         Array.from({ length: 20 }, (_, i) => mf.dispatchFetch(`http://worker/track?n=${i}`)),
       );
@@ -129,8 +159,18 @@ const runtimes = {
         (function (module, exports) {
           ${readFileSync(join(dist, "stripe.cjs"), "utf8")}
         })(stripeModule, stripeModule.exports);
+        const proxyModule = { exports: {} };
+        (function (module, exports) {
+          ${readFileSync(join(dist, "proxy.cjs"), "utf8")}
+        })(proxyModule, proxyModule.exports);
         ${readFileSync(join(here, "scenario.mjs"), "utf8").replace("export async function", "async function")}
-        ${readFileSync(join(here, "helpers.mjs"), "utf8").replaceAll("export function", "function")}
+        ${readFileSync(join(here, "helpers.mjs"), "utf8").replace(/export (async )?function/g, "$1function")}
+        globalThis.__proxy = () =>
+          checkProxy(
+            proxyModule.exports,
+            new Request("https://site.test/_e/api/collect", proxyCollectInit()),
+            { clientIp: "2001:db8::7", geo: { country: "DE", city: "Frankfurt am Main" } },
+          );
         globalThis.__run = (url) => {
           checkVisitor(visitorModule.exports);
           checkStripe(stripeModule.exports);
@@ -138,9 +178,27 @@ const runtimes = {
         };
       `,
     });
+    expectProxied({ headers: await runtime.evaluate("__proxy()") }, "edge-light", {
+      "x-graytower-client-ip": "2001:db8::7",
+      "x-graytower-client-country": "DE",
+      "x-graytower-client-city": "Frankfurt%20am%20Main",
+    });
     return runtime.evaluate(`__run(${JSON.stringify(api.url)})`);
   },
 };
+
+/** The proxy forwarded the trusted headers it should, and never the ones the browser sent. */
+function expectProxied(result, runtime, expected) {
+  if (!result.headers) throw new Error(`Proxy check failed in ${runtime}: ${result.error}`);
+  const want = { "x-graytower-proxy-secret": `gtp_${"s".repeat(43)}`, ...expected };
+  for (const [name, value] of Object.entries(want)) {
+    if (result.headers[name] !== value) {
+      throw new Error(
+        `Proxy in ${runtime}: ${name} was ${result.headers[name]}, expected ${value}`,
+      );
+    }
+  }
+}
 
 function idsFrom({ stdout }) {
   return JSON.parse(stdout.trim().split("\n").pop()).ids;
