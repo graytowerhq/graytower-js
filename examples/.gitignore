@@ -1,0 +1,7 @@
+# The packed SDK the examples install (see run.mjs), and each example's build output.
+.pack/
+node_modules/
+.next/
+.wrangler/
+dist/
+next-env.d.ts

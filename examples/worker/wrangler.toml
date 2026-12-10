@@ -1,0 +1,7 @@
+name = "graytower-example"
+main = "src/index.js"
+compatibility_date = "2026-07-01"
+
+# Set the secrets with `wrangler secret put GRAYTOWER_SERVER_EVENT_KEY` and
+# `wrangler secret put GRAYTOWER_PROXY_SECRET`. Route the worker at your-domain.com/_e/* (the proxy)
+# and wherever your API lives.
