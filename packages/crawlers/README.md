@@ -71,6 +71,8 @@ app.use(async (c, next) => {
 
 On Workers add `ctx: c.executionCtx`. On Node.js, Bun and Deno pass `clientIp` with the connection's address, so crawlers can be verified.
 
+Complete apps: [Next.js](../../examples/next/proxy.ts) and [Cloudflare Workers](../../examples/worker/src/index.js) in this repository's examples, which CI runs on every change.
+
 ## What's sent
 
 Only requests that could be from a crawler, AI fetcher or agent, decided on your server with no network call:

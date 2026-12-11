@@ -8,6 +8,7 @@
     "build": "wrangler deploy --dry-run --outdir dist"
   },
   "dependencies": {
+    "@graytower/crawlers": "file:../.pack/graytower-crawlers.tgz",
     "@graytower/node": "file:../.pack/graytower-node.tgz"
   },
   "devDependencies": {

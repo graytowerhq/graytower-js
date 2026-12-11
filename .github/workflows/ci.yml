@@ -125,7 +125,7 @@ jobs:
       - run: pnpm build
       - run: node smoke/run.mjs ${{ matrix.runtime }}
 
-  # Each app in examples/, installed with npm from the packed SDK (npm pack), as a user would
+  # Each app in examples/, installed with npm from the packed packages (npm pack), as a user would
   # install it: the exports map and the published file list are what's tested, in a real
   # `next build`, Express and Hono servers, and a Wrangler bundle run in workerd. Against a
   # local mock API, so it needs no secrets. Third-party versions come from each example's
@@ -148,7 +148,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @graytower/node build
+      - run: pnpm --filter @graytower/node --filter @graytower/crawlers build
       - run: node examples/pack.mjs
       - run: npm ci --no-audit --no-fund
         working-directory: examples/${{ matrix.example }}
@@ -279,6 +279,7 @@ jobs:
       - name: Examples against the live API
         working-directory: .
         run: |
+          pnpm --filter @graytower/crawlers build
           node examples/pack.mjs
           for example in next express hono worker; do
             (cd "examples/$example" && npm ci --no-audit --no-fund)
