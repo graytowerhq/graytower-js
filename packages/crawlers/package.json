@@ -1,0 +1,116 @@
+{
+  "name": "@graytower/crawlers",
+  "version": "0.0.0",
+  "private": true,
+  "description": "See which AI crawlers, search bots and AI agents read your site, in Graytower. One call in your middleware: Next.js, Vercel, Cloudflare Workers, Express, Fastify, Hono, Node.js, Bun and Deno.",
+  "license": "MIT",
+  "author": "Graytower <dev@graytower.app>",
+  "homepage": "https://graytower.app/docs/developers/crawlers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/graytowerhq/graytower-js.git",
+    "directory": "packages/crawlers"
+  },
+  "bugs": {
+    "url": "https://github.com/graytowerhq/graytower-js/issues"
+  },
+  "keywords": [
+    "graytower",
+    "analytics",
+    "crawlers",
+    "bots",
+    "ai",
+    "gptbot",
+    "claudebot",
+    "llms.txt",
+    "seo",
+    "middleware",
+    "nextjs",
+    "cloudflare-workers"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.cts",
+  "typesVersions": {
+    "*": {
+      "node": [
+        "./dist/node.d.cts"
+      ]
+    }
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./node": {
+      "import": {
+        "types": "./dist/node.d.ts",
+        "default": "./dist/node.js"
+      },
+      "require": {
+        "types": "./dist/node.d.cts",
+        "default": "./dist/node.cjs"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "generate": "node scripts/generate-contract.mjs",
+    "generate:check": "node scripts/generate-contract.mjs --check",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint:package": "publint --strict && attw --pack .",
+    "size": "size-limit",
+    "smoke": "node smoke/run.mjs"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
+    "@size-limit/esbuild": "14.3.0",
+    "@size-limit/file": "14.3.0",
+    "@types/node": "20.19.43",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "edge-runtime": "4.0.1",
+    "miniflare": "4.20260730.0",
+    "publint": "0.3.25",
+    "size-limit": "14.3.0",
+    "tsup": "8.5.1",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  },
+  "size-limit": [
+    {
+      "name": "@graytower/crawlers (minified + gzipped)",
+      "path": "dist/index.js",
+      "import": "*",
+      "limit": "3.25 KB",
+      "gzip": true
+    },
+    {
+      "name": "@graytower/crawlers/node (minified + gzipped)",
+      "path": "dist/node.js",
+      "import": "*",
+      "limit": "3.25 KB",
+      "gzip": true
+    }
+  ]
+}

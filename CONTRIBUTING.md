@@ -49,10 +49,12 @@ The **Integration (live API)** job runs `packages/node/smoke/integration.mjs` ag
 
 It needs two settings in **Settings → Secrets and variables → Actions**:
 
-| Name                     | Kind     | Value                                                  |
-| ------------------------ | -------- | ------------------------------------------------------ |
-| `GRAYTOWER_CI_BASE_URL`  | Variable | `https://graytower.app`                                |
-| `GRAYTOWER_CI_EVENT_KEY` | Secret   | A **test** (`gtt_…`) Custom events key for the CI site |
+| Name                     | Kind     | Value                                                                                                                                                               |
+| ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GRAYTOWER_CI_BASE_URL`  | Variable | `https://graytower.app`                                                                                                                                             |
+| `GRAYTOWER_CI_EVENT_KEY` | Secret   | A **test** (`gtt_…`) Custom events key for the CI site                                                                                                              |
+| `GRAYTOWER_CI_WRITE_KEY` | Variable | The CI site's write key, for one crawler hit. The site needs a paid plan and a place on the API's `CRAWLER_INGEST_ALLOWLIST`; the step is skipped until this is set |
+| `GRAYTOWER_CI_HOSTNAME`  | Variable | One of the CI site's domains, for that crawler hit                                                                                                                  |
 
 The job is skipped while the variable is missing, and the script refuses a live (`gts_`) key so CI never writes real data. To run it locally, build the package and set the same values:
 

@@ -35,16 +35,17 @@ jobs:
       - run: pnpm exec biome ci --reporter=github .
 
   test:
-    name: Test (Node ${{ matrix.node }})
+    name: Test (${{ matrix.package }}, Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        package: [node, crawlers]
         node: [20, 22, 24]
     defaults:
       run:
-        working-directory: packages/node
+        working-directory: packages/${{ matrix.package }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,12 +63,16 @@ jobs:
         run: node smoke/run.mjs node
 
   package:
-    name: Package (publint, attw, size, types)
+    name: Package (${{ matrix.package }}; publint, attw, size, types)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [node, crawlers]
     defaults:
       run:
-        working-directory: packages/node
+        working-directory: packages/${{ matrix.package }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,19 +89,21 @@ jobs:
       - name: Size budget
         run: pnpm size
       - name: Types with TypeScript 5.0 and the latest
+        if: matrix.package == 'node'
         run: pnpm test:types
 
   runtimes:
-    name: Runtime (${{ matrix.runtime }})
+    name: Runtime (${{ matrix.package }}, ${{ matrix.runtime }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
+        package: [node, crawlers]
         runtime: [bun, deno, workerd, edge-light]
     defaults:
       run:
-        working-directory: packages/node
+        working-directory: packages/${{ matrix.package }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -164,7 +171,9 @@ jobs:
         with:
           node-version: 24
       - name: Generated constants match openapi/v1.json
-        run: node scripts/generate-contract.mjs --check
+        run: |
+          node scripts/generate-contract.mjs --check
+          node ../crawlers/scripts/generate-contract.mjs --check
 
   # Compares openapi/v1.json with the live API. Advisory, not part of `required`: an API
   # release would otherwise fail every open pull request until the spec is synced. Runs
@@ -278,6 +287,17 @@ jobs:
         env:
           GRAYTOWER_CI_BASE_URL: ${{ vars.GRAYTOWER_CI_BASE_URL }}
           GRAYTOWER_SERVER_EVENT_KEY: ${{ secrets.GRAYTOWER_CI_EVENT_KEY }}
+      # One crawler hit from the built @graytower/crawlers. Skipped until the variable
+      # GRAYTOWER_CI_WRITE_KEY exists. The CI website must be on a paid plan and on the API's
+      # CRAWLER_INGEST_ALLOWLIST, and GRAYTOWER_CI_HOSTNAME must be one of its domains.
+      - name: Crawler hit against the live API
+        if: vars.GRAYTOWER_CI_WRITE_KEY != ''
+        working-directory: packages/crawlers
+        run: pnpm build && node smoke/integration.mjs
+        env:
+          GRAYTOWER_CI_BASE_URL: ${{ vars.GRAYTOWER_CI_BASE_URL }}
+          GRAYTOWER_CI_WRITE_KEY: ${{ vars.GRAYTOWER_CI_WRITE_KEY }}
+          GRAYTOWER_CI_HOSTNAME: ${{ vars.GRAYTOWER_CI_HOSTNAME }}
 
   # The one check the main ruleset requires. Add every new job to `needs`,
   # so the ruleset never has to change when the matrix grows. Jobs that depend on
