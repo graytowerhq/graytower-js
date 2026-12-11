@@ -1,5 +1,11 @@
 # @graytower/crawlers
 
+## 0.1.1
+
+### Patch Changes
+
+- 087559c: Each hit now waits up to 5 seconds for Graytower's answer, not 1. Hits are sent after your response, so visitors never wait for this. A 1-second timeout lost hits whenever the API was starting up or waking its database.
+
 ## 0.1.0
 
 ### Minor Changes
