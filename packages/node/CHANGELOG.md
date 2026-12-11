@@ -1,5 +1,11 @@
 # @graytower/node
 
+## 1.3.1
+
+### Patch Changes
+
+- 5f7e932: `GraytowerErrorCode` includes `plan_required`, the API's new error code for a feature the workspace's plan doesn't include. No API the SDK calls returns it today.
+
 ## 1.3.0
 
 ### Minor Changes
