@@ -185,7 +185,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: openapi/v1.json matches the live API
+      - name: openapi/ matches the live API
         id: live
         continue-on-error: true
         shell: bash
@@ -207,7 +207,7 @@ jobs:
             cat "$RUNNER_TEMP/live-contract.txt"
             echo '```'
             echo
-            echo 'To fix: copy https://graytower.app/api/v1/openapi.json to `openapi/v1.json`, run `pnpm --filter @graytower/node generate`, and update the SDK and its tests in one pull request. This issue closes itself once they match.'
+            echo 'To fix: copy https://graytower.app/api/v1/openapi.json to `openapi/v1.json` and https://graytower.app/api/v1/crawler-user-agents.json to `openapi/crawler-user-agents.json`, run `pnpm -r generate`, and update the SDKs and their tests in one pull request. This issue closes itself once they match.'
           } > "$body"
           number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
             --jq "map(select(.title == \"$title\")) | .[0].number // empty")
