@@ -5,3 +5,9 @@ compatibility_date = "2026-07-01"
 # Set the secrets with `wrangler secret put GRAYTOWER_SERVER_EVENT_KEY` and
 # `wrangler secret put GRAYTOWER_PROXY_SECRET`. Route the worker at your-domain.com/_e/* (the proxy)
 # and wherever your API lives.
+#
+# For crawler tracking, route the worker at every path you want tracked, and set the website's
+# public write key (it's in its tracking script, so it needn't be a secret):
+#
+# [vars]
+# GRAYTOWER_WRITE_KEY = "your-write-key"

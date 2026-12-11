@@ -7,6 +7,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "@graytower/crawlers": "file:../.pack/graytower-crawlers.tgz",
     "@graytower/node": "file:../.pack/graytower-node.tgz",
     "next": "16.5.1",
     "react": "19.3.1",

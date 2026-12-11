@@ -16,6 +16,12 @@ const args = process.argv.slice(2);
 const live = args.includes("--live");
 const names = args.filter((arg) => !arg.startsWith("--"));
 const PROXY_SECRET = `gtp_${"e".repeat(43)}`;
+// A website write key's shape (43 characters), for the crawler hits the mock receives.
+const WRITE_KEY = "Xq3v9LmZ2pRt8YwKc4NfB7hJd1SgA6eU0oTiPzVyQ5E";
+const GPTBOT =
+  "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.3; +https://openai.com/gptbot";
+const CHROME =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 // Live runs use the CI website's fixed visitor, like the integration script.
 const VISITOR = live
   ? "00000000-0000-4000-8000-00000000c1c1"
@@ -23,7 +29,7 @@ const VISITOR = live
 
 /** A stand-in for graytower.app: the event API and the tracker paths. Records what arrived. */
 async function startMock() {
-  const received = { events: [], collect: [] };
+  const received = { events: [], collect: [], crawlerHits: [] };
   const server = createServer((req, res) => {
     let raw = "";
     req.on("data", (chunk) => {
@@ -45,6 +51,10 @@ async function startMock() {
         received.collect.push({ headers: req.headers, body: raw });
         res.writeHead(204, { "cache-control": "public, max-age=60" });
         return res.end();
+      }
+      if (req.url === "/api/v1/crawler-hits" && req.method === "POST") {
+        received.crawlerHits.push({ headers: req.headers, body: JSON.parse(raw) });
+        return json(202, { data: { status: "accepted" }, requestId: "req_mock" });
       }
       if (req.url === "/api/v1/events/batch") {
         const { operations } = JSON.parse(raw);
@@ -151,6 +161,8 @@ const examples = {
     return {
       // Off Vercel, Next.js has no visitor IP it can trust.
       proxy: { ip: undefined },
+      // proxy.ts runs before the page, so there's no status to send.
+      crawlers: { ip: undefined, status: undefined },
       request: (path, init) => fetch(`http://localhost:${port}${path}`, init),
       stop: server.stop,
       output: server.output,
@@ -177,6 +189,8 @@ const examples = {
     );
     return {
       proxy: { ip: ["203.0.113.7"], country: "DE" },
+      // withCrawlerTracking() sends the response's status; Cloudflare's header gives the IP.
+      crawlers: { ip: "203.0.113.7", status: 404 },
       // Cloudflare sets CF-Connecting-IP and request.cf on every request; Miniflare doesn't.
       request: (path, init = {}) =>
         mf.dispatchFetch(`http://example.test${path}`, {
@@ -235,6 +249,8 @@ async function checkExample(app, mock, expect) {
     }
   }
 
+  if (mock && app.crawlers) await checkCrawlers(app, mock, expect);
+
   if (!app.proxy) return;
   const script = await app.request("/_e/js/script.js");
   const text = await script.text();
@@ -281,6 +297,43 @@ async function checkExample(app, mock, expect) {
   }
 }
 
+/** One hit for a crawler's request, none for a person's. Only against the mock: see the README. */
+async function checkCrawlers(app, mock, expect) {
+  const path = "/docs/start?ref=ai";
+  const fromBot = (hit) => hit.body.userAgent === GPTBOT;
+  await app.request(path, { headers: { "user-agent": GPTBOT, accept: "text/markdown" } });
+  await waitFor(() => mock.received.crawlerHits.find(fromBot));
+  // Hits go out after the response: give a second one time to arrive before counting.
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  const hits = mock.received.crawlerHits.filter(fromBot);
+  const hit = hits[0];
+  const { pathname, search } = hit ? new URL(hit.body.url) : {};
+  expect(
+    "a crawler's request is sent once, with its key and path, never its query",
+    hits.length === 1 &&
+      hit.body.key === WRITE_KEY &&
+      hit.body.method === "GET" &&
+      pathname === "/docs/start" &&
+      search === "" &&
+      hit.body.accept === "markdown" &&
+      hit.headers["user-agent"]?.startsWith("@graytower/crawlers/"),
+    hits.map((h) => h.body),
+  );
+  expect(
+    "the hit has the trusted IP and the status, when the platform gives them",
+    hit?.body.ip === app.crawlers.ip && hit?.body.status === app.crawlers.status,
+    hit?.body,
+  );
+
+  await app.request(path, { headers: { "user-agent": CHROME } });
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  expect(
+    "a person's request is never sent",
+    !mock.received.crawlerHits.some((h) => h.body.userAgent === CHROME),
+    mock.received.crawlerHits.map((h) => h.body.userAgent),
+  );
+}
+
 const unknown = names.filter((name) => !examples[name]);
 if (names.length === 0 || unknown.length > 0) {
   console.error(`Usage: node examples/run.mjs [--live] ${Object.keys(examples).join(" ")}`);
@@ -301,6 +354,9 @@ for (const name of names) {
     GRAYTOWER_BASE_URL: live ? process.env.GRAYTOWER_CI_BASE_URL : mock.url,
     GRAYTOWER_SERVER_EVENT_KEY: live ? process.env.GRAYTOWER_SERVER_EVENT_KEY : "gts_example_mock",
     GRAYTOWER_PROXY_SECRET: PROXY_SECRET,
+    // Only against the mock: the live API would refuse localhost, which isn't the CI website's
+    // domain. The integration job sends a live crawler hit from packages/crawlers instead.
+    ...(live ? {} : { GRAYTOWER_WRITE_KEY: WRITE_KEY }),
     NEXT_TELEMETRY_DISABLED: "1",
   };
   let app;
