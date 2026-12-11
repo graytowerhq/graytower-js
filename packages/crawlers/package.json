@@ -1,7 +1,6 @@
 {
   "name": "@graytower/crawlers",
   "version": "0.0.0",
-  "private": true,
   "description": "See which AI crawlers, search bots and AI agents read your site, in Graytower. One call in your middleware: Next.js, Vercel, Cloudflare Workers, Express, Fastify, Hono, Node.js, Bun and Deno.",
   "license": "MIT",
   "author": "Graytower <dev@graytower.app>",
