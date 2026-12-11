@@ -34,7 +34,12 @@ export interface Facts {
   status?: number | undefined;
 }
 
-const TIMEOUT_MS = 1000;
+/**
+ * How long one hit may take. It's sent after the response (waitUntil), so no visitor waits for
+ * it. It covers a cold start of the API plus its rebuild of a website's settings, which polls
+ * for about 2 seconds while the database wakes; a shorter timeout loses exactly those hits.
+ */
+const TIMEOUT_MS = 5000;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const MAX_STOPS = 1000;

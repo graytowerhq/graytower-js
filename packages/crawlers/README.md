@@ -80,7 +80,7 @@ Only requests that could be from a crawler, AI fetcher or agent, decided on your
 
 People's requests are never sent. For each hit, Graytower receives the page's origin and path (never the query string), the method, your response's status, the user agent, the IP address (used to verify the crawler against its operator's published ranges, then reduced to its network; never stored in full), whether Markdown was asked for, and the Web Bot Auth headers. Never cookies, other headers or bodies.
 
-The call returns at once and never throws. Each hit is one request with a 1-second timeout and no retries: a lost crawler hit isn't worth slowing your site for.
+The call returns at once and never throws. Each hit is one request, sent after your response, with a 5-second timeout and no retries: a lost crawler hit isn't worth slowing your site for.
 
 ## Options
 

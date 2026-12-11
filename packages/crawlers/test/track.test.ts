@@ -60,6 +60,14 @@ describe("trackCrawler", () => {
     expect(hit?.init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("gives each hit 5 seconds, longer than the API's wait for a cold website lookup", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const { trackCrawler } = await load();
+    mockApi();
+    trackCrawler(crawlerRequest(), { key: KEY });
+    expect(timeout).toHaveBeenCalledWith(5000);
+  });
+
   it("never sends people's requests, or anything but GET and HEAD", async () => {
     const { trackCrawler } = await load();
     const api = mockApi();
