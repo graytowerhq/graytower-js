@@ -174,12 +174,20 @@ function documentedExamples(): Example[] {
   return examples;
 }
 
+/** Endpoints another package in this repository calls: @graytower/crawlers tests its own. */
+const OTHER_PACKAGES = new Set(["/api/v1/crawler-hits"]);
+
 describe("every documented response is read correctly", () => {
-  const examples = documentedExamples();
+  const all = documentedExamples();
+  const examples = all.filter((e) => !OTHER_PACKAGES.has(e.path));
 
   it("covers every endpoint and error code", () => {
-    expect(new Set(examples.map((e) => e.path))).toEqual(new Set(Object.keys(spec.paths)));
-    const codes = new Set(examples.filter((e) => e.status >= 400).map((e) => e.name));
+    expect(new Set(examples.map((e) => e.path))).toEqual(
+      new Set(Object.keys(spec.paths).filter((path) => !OTHER_PACKAGES.has(path))),
+    );
+    const codes = new Set(
+      all.flatMap((e) => (e.status >= 400 ? [(e.body.error as { code: string }).code] : [])),
+    );
     expect([...codes].sort()).toEqual(Object.keys(RETRY_RULES).sort());
   });
 

@@ -31,6 +31,7 @@ export const RETRY_RULES = {
   "stale_event": "permanent",
   "unauthorized": "permanent",
   "forbidden": "permanent",
+  "plan_required": "permanent",
   "identity_mode_limited": "permanent",
   "stripe_not_connected": "permanent",
   "checkout_incomplete": "permanent",
