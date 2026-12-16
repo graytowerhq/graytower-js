@@ -12,7 +12,7 @@ export const VERSION: string = __SDK_VERSION__;
 export interface CrawlerOptions {
   /** The website's public write key: the `data-write-key` of its Graytower tracking script. */
   key: string;
-  /** The website's crawler token (`gtc_…`), needed once "Reject unauthenticated requests" is on. */
+  /** The website's crawler token (`gtc_…`), needed once "Reject requests without a token" is on. */
   token?: string | undefined;
   /**
    * The site's public origin, such as `"https://example.com"`, when the server sees another host
