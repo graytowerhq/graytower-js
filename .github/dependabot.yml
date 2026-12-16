@@ -21,6 +21,10 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: vitest
         update-types: ["version-update:semver-major"]
+      # Miniflare 5 needs Node 22.19+ and replaces its constructor options (a `config` object per
+      # Worker), so the workerd smoke tests need rewriting first. Revisit with the Node 20 decision.
+      - dependency-name: miniflare
+        update-types: ["version-update:semver-major"]
     groups:
       dev-dependencies:
         dependency-type: development
