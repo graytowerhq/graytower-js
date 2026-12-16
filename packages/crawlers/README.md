@@ -103,7 +103,7 @@ The package logs each problem once, prefixed `[graytower]`, and pauses instead o
 - **Not a write key:** nothing is sent. Copy the key again.
 - **The plan doesn't include AI visibility:** paused for 24 hours.
 - **A domain that isn't the website's:** that hostname is paused for an hour. Add the domain in the website's settings.
-- **The allowance is used up:** paused until the next billing cycle.
+- **The allowance is used up:** paused for as long as Graytower says, at most 15 minutes, then it tries again. Hits resume on their own once the allowance resets or more is added.
 - **Any other refusal** (wrong token, crawler tracking off): paused for an hour.
 
 ## What it can't see
