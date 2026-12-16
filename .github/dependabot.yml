@@ -6,6 +6,21 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # TypeScript 7 ships no compiler API, which tsup needs to build the .d.ts files. Users on 7
+      # are still covered: packages/node type-checks against the typescript-latest alias.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # The packages support Node 20 and up (engines), so the types stay on the oldest supported
+      # Node: newer ones would let code use APIs Node 20 doesn't have.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # tsup 9 and vitest 5 need Node 22 or later, but CI builds and tests on Node 20. Drop these
+      # two ignores when the packages stop supporting Node 20.
+      - dependency-name: tsup
+        update-types: ["version-update:semver-major"]
+      - dependency-name: vitest
+        update-types: ["version-update:semver-major"]
     groups:
       dev-dependencies:
         dependency-type: development
