@@ -2568,7 +2568,7 @@
             },
             "required": ["agent", "input", "signature"],
             "additionalProperties": false,
-            "description": "Web Bot Auth headers (RFC 9421), only when the request carried Signature-Agent. Today only their presence is stored; signature verification is coming, and hits with a valid signature from a known agent will then count as verified."
+            "description": "Web Bot Auth headers (RFC 9421), only when the request carried Signature-Agent. Graytower checks the signature after accepting the hit: a valid signature from a Signature-Agent its crawler directory lists counts the hit as verified; anything else (an unknown agent, a key directory it can't fetch, components the hit doesn't carry, an expired or bad signature) leaves it unverified. The headers themselves are never stored."
           }
         },
         "required": ["key", "url", "method", "userAgent"],
@@ -2660,7 +2660,7 @@
                 }
               },
               "retryAfter": {
-                "description": "quota_exceeded only, always at error.retryAfter: seconds to wait, the same value as the Retry-After header. On /api/v1/crawler-hits it's the time until the workspace's next billing cycle.",
+                "description": "quota_exceeded only, always at error.retryAfter: seconds to wait, the same value as the Retry-After header. On /api/v1/crawler-hits it's at most 900 seconds (15 minutes), even though the pause lasts until the next billing cycle, so senders resume soon after the allowance is raised.",
                 "type": "integer",
                 "exclusiveMinimum": 0,
                 "maximum": 9007199254740991
