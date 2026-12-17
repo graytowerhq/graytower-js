@@ -1,6 +1,6 @@
 {
   "description": "Generated from features/crawlers/registry.ts (run `npm run crawlers:tokens:update`). Every User-Agent token Graytower classifies. @graytower/crawlers must forward any request whose User-Agent contains one of these as a whole token (case-insensitive).",
-  "classifierVersion": 3,
+  "classifierVersion": 4,
   "tokens": [
     "AdsBot-Google",
     "AdsBot-Google-Mobile",
