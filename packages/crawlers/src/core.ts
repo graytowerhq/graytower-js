@@ -63,6 +63,15 @@ export function track(facts: Facts, options: CrawlerOptions): Promise<void> | un
     if (vercelEnv && !(options.environments ?? ["production"]).includes(vercelEnv)) {
       return undefined;
     }
+    // Vercel also serves each production deployment at a generated address, new every time. It's
+    // never one of the website's domains, so Graytower would refuse the hit.
+    if (
+      vercelEnv === "production" &&
+      !options.publicOrigin &&
+      facts.url.hostname === readEnv("VERCEL_URL")
+    ) {
+      return undefined;
+    }
     const url = options.publicOrigin ? atOrigin(options.publicOrigin, facts.url) : facts.url;
     const now = Date.now();
     if ((stops.get(options.key) ?? 0) > now) return undefined;

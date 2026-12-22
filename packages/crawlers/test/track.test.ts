@@ -151,6 +151,49 @@ describe("trackCrawler", () => {
     expect(api.sent).toHaveLength(1);
   });
 
+  describe("on a production deployment's generated Vercel address", () => {
+    const GENERATED = "shop-abc123-team.vercel.app";
+    const onGenerated = `https://${GENERATED}/blog`;
+    const send = async (url: string, options = {}) => {
+      const { trackCrawler } = await load();
+      const api = mockApi();
+      const { ctx, done } = context();
+      trackCrawler(crawlerRequest(url), { key: KEY, ctx, ...options });
+      await done();
+      return api.sent.map((hit) => hit.body.url);
+    };
+    beforeEach(() => {
+      vi.stubEnv("VERCEL_ENV", "production");
+      vi.stubEnv("VERCEL_URL", GENERATED);
+    });
+
+    it("sends nothing", async () => {
+      expect(await send(onGenerated)).toEqual([]);
+    });
+
+    it("still sends hits on the site's own domains, a project's vercel.app one included", async () => {
+      for (const url of ["https://example.com/blog", "https://shop.vercel.app/blog"]) {
+        expect(await send(url)).toEqual([url]);
+      }
+    });
+
+    it("sends them when publicOrigin says what the public address is", async () => {
+      expect(await send(onGenerated, { publicOrigin: "https://example.com" })).toEqual([
+        "https://example.com/blog",
+      ]);
+    });
+
+    it("leaves previews to the environments option", async () => {
+      vi.stubEnv("VERCEL_ENV", "preview");
+      expect(await send(onGenerated, { environments: ["preview"] })).toEqual([onGenerated]);
+    });
+
+    it("sends them when Vercel's system variables aren't exposed", async () => {
+      vi.stubEnv("VERCEL_URL", undefined);
+      expect(await send(onGenerated)).toEqual([onGenerated]);
+    });
+  });
+
   it("reads the IP from x-real-ip on Vercel only", async () => {
     const { trackCrawler } = await load();
     const api = mockApi();
