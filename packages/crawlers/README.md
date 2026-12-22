@@ -2,7 +2,7 @@
 
 See which AI crawlers, AI answer engines, search bots and AI agents read your site, and which pages they read, in [Graytower](https://graytower.app)'s **AI visibility** view.
 
-Crawlers don't run JavaScript, so the tracking script never sees them. This package sees them on your server: one call in your middleware, no secret key, no runtime dependencies. Runs on Node.js 20+, Bun, Deno, Vercel (Node and Edge), Netlify and Cloudflare Workers.
+Most crawlers don't run JavaScript, so the tracking script never sees them. This package sees them on your server: one call in your middleware, no secret key, no runtime dependencies. Runs on Node.js 20+, Bun, Deno, Vercel (Node and Edge), Netlify and Cloudflare Workers.
 
 ## Quick start
 
@@ -288,6 +288,10 @@ The package logs each problem once per process, prefixed `[graytower]`, and paus
 ## What it can't see
 
 AI agents that drive a real browser (such as ChatGPT agent) send a browser's user agent and run your pages' JavaScript. This package sends their page loads only when they sign their requests with Web Bot Auth. Either way, the tracking script counts those page loads as visits: Graytower doesn't yet take them out of your visitor numbers, signed or not.
+
+## Versioning
+
+`@graytower/crawlers` follows [semantic versioning](https://semver.org) from 1.0: a breaking change comes only in a new major version, with a migration guide. Two things can change in a minor version: which requests count as a possible crawler, because new crawlers appear all the time, and support for a Node.js version that has reached its end of life. See the [changelog](https://github.com/graytowerhq/graytower-js/blob/main/packages/crawlers/CHANGELOG.md).
 
 ## License
 
