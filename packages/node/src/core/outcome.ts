@@ -30,14 +30,11 @@ export type EventStatus = "accepted" | "duplicate";
  * Other codes may be added later.
  */
 export type IdentifyConflictCode =
-  | "crossed_identities"
-  | "account_switch_requires_reset"
-  | (string & {});
+  "crossed_identities" | "account_switch_requires_reset" | (string & {});
 
 /** The answer to one operation. A conflict is permanent, but it isn't an error. */
 export type OperationStatus =
-  | { status: EventStatus }
-  | { status: "conflict"; code: IdentifyConflictCode };
+  { status: EventStatus } | { status: "conflict"; code: IdentifyConflictCode };
 
 export type BatchItemResult = OperationStatus | { status: "rejected"; error: GraytowerError };
 

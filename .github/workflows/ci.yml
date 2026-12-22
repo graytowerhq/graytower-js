@@ -250,11 +250,12 @@ jobs:
   # Not part of `required`: it depends on a deployment outside this repository.
   integration:
     name: Integration (live API)
-    # Pull requests from forks don't get secrets, so they skip it too.
+    # Pull requests from forks and from Dependabot don't get secrets, so they skip it too.
     if: >-
       vars.GRAYTOWER_CI_BASE_URL != '' &&
       (github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository)
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:

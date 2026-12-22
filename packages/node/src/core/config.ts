@@ -81,9 +81,7 @@ export interface Platform {
 }
 
 export type KeyState =
-  | { kind: "ok"; key: string }
-  | { kind: "missing" }
-  | { kind: "invalid"; error: AuthError };
+  { kind: "ok"; key: string } | { kind: "missing" } | { kind: "invalid"; error: AuthError };
 
 export interface ResolvedConfig {
   eventsKey: KeyState;
