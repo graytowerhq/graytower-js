@@ -62,13 +62,7 @@ export interface ContextLike {
  * store, a `Headers` object, or a raw `Cookie` header string.
  */
 export type VisitorIdSource =
-  | RequestLike
-  | ContextLike
-  | CookieStoreLike
-  | HeadersLike
-  | string
-  | null
-  | undefined;
+  RequestLike | ContextLike | CookieStoreLike | HeadersLike | string | null | undefined;
 
 /**
  * The visitor's Graytower ID: the value of the `_gt_id` cookie the Graytower script sets.

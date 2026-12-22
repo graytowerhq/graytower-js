@@ -32,8 +32,7 @@ export type ClientLike<Events extends EventMap = Record<string, EventParams>> =
  * request, and only when the request tracks something.
  */
 export type ClientSource<Events extends EventMap, Context> =
-  | ClientLike<Events>
-  | ((context: Context) => ClientLike<Events>);
+  ClientLike<Events> | ((context: Context) => ClientLike<Events>);
 
 /**
  * Options for the helper's `track()` and `send()`: the same as the client's, but `anonymousId`
