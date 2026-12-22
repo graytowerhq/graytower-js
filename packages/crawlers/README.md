@@ -261,16 +261,16 @@ The call returns at once and never throws. Each hit is one request, sent after y
 
 ## Options
 
-| Option         |                                                                                                                                                                                               |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `key`          | Required. The website's write key.                                                                                                                                                            |
-| `ctx`          | Anything with `waitUntil` (Next.js `event`, Workers `ctx`, Pages Functions `context`, Hono `c.executionCtx`). Keeps serverless functions alive until the hit is sent.                         |
-| `response`     | Your response, for its status. `withCrawlerTracking`, `crawlerMiddleware` and `trackNodeCrawler` read it themselves.                                                                          |
-| `token`        | The website's crawler token (`gtc_…`), needed once the website rejects unauthenticated crawler hits. Keep it in an environment variable.                                                      |
-| `clientIp`     | The crawler's IP, where the platform isn't detected. Vercel, Netlify and Cloudflare are.                                                                                                      |
-| `publicOrigin` | Your site's public origin, such as `"https://example.com"`, when your server sees another host (behind a reverse proxy).                                                                      |
-| `environments` | The `VERCEL_ENV` values to track on Vercel. Default `["production"]`: preview deployments are skipped. Elsewhere every deployment is tracked: to leave one out, don't call the package there. |
-| `baseUrl`      | Graytower's address. Default `https://graytower.app`. Only for tests, to send hits to a mock server.                                                                                          |
+| Option         |                                                                                                                                                                                                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `key`          | Required. The website's write key.                                                                                                                                                                                                                                     |
+| `ctx`          | Anything with `waitUntil` (Next.js `event`, Workers `ctx`, Pages Functions `context`, Hono `c.executionCtx`). Keeps serverless functions alive until the hit is sent.                                                                                                  |
+| `response`     | Your response, for its status. `withCrawlerTracking`, `crawlerMiddleware` and `trackNodeCrawler` read it themselves.                                                                                                                                                   |
+| `token`        | The website's crawler token (`gtc_…`), needed once the website rejects unauthenticated crawler hits. Keep it in an environment variable.                                                                                                                               |
+| `clientIp`     | The crawler's IP, where the platform isn't detected. Vercel, Netlify and Cloudflare are.                                                                                                                                                                               |
+| `publicOrigin` | Your site's public origin, such as `"https://example.com"`, when your server sees another host (behind a reverse proxy).                                                                                                                                               |
+| `environments` | The `VERCEL_ENV` values to track on Vercel. Default `["production"]`: preview deployments are skipped, and so is each production deployment's generated `*.vercel.app` address. Elsewhere every deployment is tracked: to leave one out, don't call the package there. |
+| `baseUrl`      | Graytower's address. Default `https://graytower.app`. Only for tests, to send hits to a mock server.                                                                                                                                                                   |
 
 `ctx`, `response` and `clientIp` are for `trackCrawler`, and `trackNodeCrawler` takes `clientIp` too. `withCrawlerTracking` and `crawlerMiddleware` take the rest.
 
